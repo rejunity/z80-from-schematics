@@ -18,6 +18,10 @@
                                and over <in>/spice/: the pads and the NMI
                                catcher at transistor level (spice/pads/,
                                spice/nmi/; targets.yml)
+                               and over <in>/glitch/: the tapeout chip's
+                               pads on the boards of 8-bit computers
+                               (pages.yml takes it from that chip's
+                               repository)
   dist.py summary <in> <url>   job-summary markdown: the layout renders as
                                served by the site deployed at <url>
 
@@ -904,6 +908,97 @@ datasheet's test conditions (<a href="{SERVER}/{REPO}/tree/main/asic/spice">asic
 {SWITCH_JS}"""
 
 
+GLITCH_REPO = os.environ.get('GLITCH_REPO', 'rejunity/ws3-z80-open-silicon-gf180mcu')
+VERDICT = {'clean': 'clean', 'runt': 'runt', 'double': 'extra edge'}
+
+
+def computers(src, out):
+    """The site's section on the boards of 8-bit computers, over <src>/glitch/ (copied to <out>/glitch/):
+    results.json and one figure a scenario, as glitch/run.py of the tapeout chip's repository (GLITCH_REPO)
+    wrote them to its docs/glitch/, and source.json ({repo, ref, sha}: where pages.yml took them from)."""
+    s = os.path.join(src, 'glitch')
+    if not os.path.isfile(os.path.join(s, 'results.json')):
+        return ''
+    base = os.path.join(out, 'glitch')
+    shutil.copytree(s, base, dirs_exist_ok=True)
+    e = html.escape
+    doc = json.load(open(os.path.join(base, 'results.json')))
+    meta = json.load(open(os.path.join(base, 'source.json'))) if os.path.isfile(os.path.join(base, 'source.json')) else {}
+    repo, ref = meta.get('repo') or GLITCH_REPO, meta.get('sha') or 'main'
+    tree, blob = f'{SERVER}/{repo}/tree/{ref}', f'{SERVER}/{repo}/blob/{ref}'
+    scen = doc.get('scenarios', {})
+    machines = doc.get('machines') or [{'name': m, 'schematics': []}
+                                       for m in dict.fromkeys(x['machine'] for x in scen.values())]
+    there = lambda n: os.path.isfile(os.path.join(base, f'{n}.svg'))
+
+    def verdicts(x):
+        return {c: x['corners'][c]['verdict'] for c in ('tt', 'ss', 'ff') if x['corners'].get(c, {}).get('verdict')}
+
+    def badge(x):
+        vs = verdicts(x)
+        if len(set(vs.values())) == 1:
+            v = next(iter(vs.values()))
+            return f'<span class="vd {v}">{VERDICT.get(v, v)}</span>'
+        return ' '.join(f'<span class="vd {v}">{c}: {VERDICT.get(v, v)}</span>' for c, v in vs.items())
+
+    rows, shown = [], []
+    for m in machines:
+        mine = [(n, x) for n, x in scen.items() if x['machine'] == m['name']]
+        if not mine:
+            continue
+        chip = m['name'] == 'chip'
+        links = '<br>'.join(f'<a class="wrap" href="{e(url)}">{e(label)}</a>' for label, url in m.get('schematics', []))
+        head = ('<strong>The chip alone</strong><br><span class="src">no board: its own pads, from the final '
+                'netlist and OpenSTA</span>' if chip else
+                f'<strong>{e(m["name"])}</strong>' + (f'<br><span class="src">{links}</span>' if links else ''))
+        for i, (n, x) in enumerate(mine):
+            more = ' · '.join(([f'<a href="glitch/{n}.svg">waveforms</a>'] if there(n) else [])
+                              + [f'<a href="{blob}/docs/glitch/README.md#{n}">figures</a>'])
+            rows.append('<tr>' + (f'<td rowspan="{len(mine)}" class="mach">{head}</td>' if i == 0 else '')
+                        + f'<td><strong>{e(x["title"])}</strong><br><span class="src">{e(x.get("source", ""))}</span></td>'
+                        f'<td>{e(x.get("risk", ""))}</td>'
+                        f'<td>{badge(x)}<br>{e(x.get("found", ""))}<br><span class="src">{more}</span></td></tr>')
+            if set(verdicts(x).values()) - {'clean'} and there(n):
+                shown.append((m['name'], n, x))
+
+    figs = []
+    for name, n, x in shown:
+        cap = f'{e(name)}: {e(x["title"])}'
+        figs.append(f"""<p class="figtitle"><strong>{cap}</strong> {badge(x)}</p>
+<p class="muted">{e(x.get('reading') or x.get('found', ''))}</p>
+<div class="figs"><figure class="wide"><a href="glitch/{n}.svg"><img src="glitch/{n}.svg"{img_wh(os.path.join(base, n + '.svg'))}
+alt="{cap}" loading="lazy"></a><figcaption>typical, slow and fast corner</figcaption></figure></div>""")
+    extra = (f"""<h3 class="sec">Where a node switched more often than it should</h3>
+{chr(10).join(figs)}""" if figs else '')
+    n_boards = sum(1 for m in machines if m['name'] != 'chip' and any(x['machine'] == m['name'] for x in scen.values()))
+    branch = meta.get('ref') or 'main'
+    at = f'<a href="{SERVER}/{repo}/commit/{ref}">{e(repo.split("/")[-1])} @ {ref[:7]}</a>' \
+         + (f', branch {e(branch)}' if branch != 'main' else '') if meta.get('sha') else \
+         f'<a href="{SERVER}/{repo}">{e(repo.split("/")[-1])}</a>'
+    return f"""<h2 id="boards">On the boards of 8-bit computers</h2>
+<p class="muted">Can a pad switch twice in one clock? A CMOS pad is faster and stronger than the NMOS Z80's
+pins, and the boards were built around those: on a C64 a 6510 replica's R/W line, driven low just as it was
+being let go, dipped far enough to make a write the NMOS part never made. So the GF180 chip sent to wafer.space Run 3 ({at}) is put, pad by
+pad at transistor level, on circuits read from the schematics of {n_boards} machines: wherever a Z80 pin reaches
+a clock, a latch, a strobe or another driver without a buffer, and a faster edge, a stronger level or two
+pins changing on one clock edge could make that input see something more (<a href="{tree}/glitch">glitch/</a>:
+ngspice {e(str(doc.get('simulator', '')))}, the PDK's pad netlists, three corners; the boards' logic is
+macromodels, and what each drawing could not tell is in its
+<a href="{blob}/glitch/README.md">README</a>). Every watched node is counted at TTL levels:
+<span class="vd clean">clean</span> it switches as often as it should,
+<span class="vd runt">runt</span> one that should hold enters the band between 0.8 and 2.0 V,
+<span class="vd double">extra edge</span> one switches more often. All figures:
+<a href="{blob}/docs/glitch/README.md">docs/glitch</a>.</p>
+<div class="scroll"><table class="boards">
+<thead><tr><th>Computer, schematic</th><th>Part of the schematic simulated</th><th>Possible glitch</th>
+<th>Simulation result (tt, ss, ff)</th></tr></thead>
+<tbody>
+{chr(10).join(rows)}
+</tbody>
+</table></div>
+{extra}"""
+
+
 def ci_page(src, out):
     """transistor/index.html: the whole chip as transistor.yml last ran it on GitHub's runners -- its
     artifact transistor-gf180mcu, downloaded into <src>/transistor/spice/ (chip/<pdk>/ as chip.py's
@@ -1086,6 +1181,15 @@ footer { color: var(--muted); font-size: 13px; margin-top: 36px; }
 .cornersw button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .cornersw .cv { margin-left: 7px; font-size: 12px; opacity: .8; }
 tr.sel > td, th.sel, td.sel { background: color-mix(in srgb, var(--link) 10%, var(--card)); }
+/* the boards table: a verdict's badge, a cell's small print, links that may wrap */
+.vd { display: inline-block; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px;
+  font-weight: 600; white-space: nowrap; color: var(--muted); }
+.vd.runt { border-color: #b7791f; color: #b7791f; }
+.vd.double { border-color: #c0392b; background: #c0392b; color: #fff; }
+.src { font-size: 12.5px; color: var(--muted); }
+td a.wrap { white-space: normal; }
+table.boards td.mach { min-width: 150px; }
+table.boards td:nth-child(n+2) { min-width: 210px; }
 '''
 
 # the corner switch (switched()): every switch on the page shows one corner -- its figures' images
@@ -1231,8 +1335,9 @@ def site(src, out):
         rows.append(f"""<tr><td><strong>{e(b['name'])}</strong><br><span class="muted">{e(b['device'])}</span>
 · <a href="{readme_url('fpga', b['board'])}">README</a></td>{''.join(cells)}</tr>""")
 
-    at_transistor, c_model = transistor(src, out), cfast_bench(src, out)
-    sections = [('asic', 'ASIC'), ('transistor', 'Transistor-level sim', at_transistor), ('core', 'Core'),
+    at_transistor, on_boards, c_model = transistor(src, out), computers(src, out), cfast_bench(src, out)
+    sections = [('asic', 'ASIC'), ('transistor', 'Transistor-level sim', at_transistor),
+                ('boards', '8-bit boards', on_boards), ('core', 'Core'),
                 ('fpga', 'FPGA'), ('cfast', 'C', c_model)]
     nav = '<span aria-hidden="true">|</span>'.join(f'<a href="#{i}">{name}</a>' for i, name, *there in sections
                                                    if all(there))
@@ -1265,6 +1370,8 @@ to transistors and wires and run in ngspice (<a href="{SERVER}/{REPO}/tree/main/
 {chr(10).join(chip_cards) or '<p>none in this build</p>'}
 
 {at_transistor}
+
+{on_boards}
 
 <h2 id="core">ASIC core layouts</h2>
 <p class="muted">The bare core (no pad ring), RTL to GDS with LibreLane. The pictures are drawn from the GDS
