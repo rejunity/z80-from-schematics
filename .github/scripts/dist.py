@@ -683,37 +683,74 @@ def spice_helpers(base):
     return there, fig, grid, links, wh
 
 
-def switched(there, slots, default='tt', wh=lambda p: ''):
-    """Figures that change corner in place: a switch (slow, typical, fast) over a grid whose every image
-    holds each corner's figure (data-<corner>, spice/...); SWITCH_JS swaps them, every switch on the page
-    together. slots: [(caption, wide, {corner: path under spice/})]. One corner: no switch."""
-    e = html.escape
-    have = [c for c, *_ in SWITCH_CORNERS if any(there(ps.get(c, '')) for _, _, ps in slots)]
-    if not have:
+def sw_figure(there, caption, wide, ps, have, default, wh=lambda p: '', zones=''):
+    """One figure of a corner switch: its image holds each corner's figure (data-<corner>, spice/...).
+    zones: areas over the image (a .tabover's)"""
+    ok = {c: p for c, p in ps.items() if c in have and there(p)}
+    if not ok:
         return ''
-    default = default if default in have else have[0]
-    figs = []
-    for caption, wide, ps in slots:
-        ok = {c: p for c, p in ps.items() if c in have and there(p)}
-        if not ok:
-            continue
-        first = ok.get(default) or next(iter(ok.values()))
-        data = ''.join(f' data-{c}="spice/{p}"' for c, p in ok.items())
-        attrs = (' class="wide"' if wide else '') + ('' if default in ok else ' hidden')
-        figs.append(f'<figure{attrs}><a href="spice/{first}"><img class="sw" src="spice/{first}"{wh(first)}{data} '
-                    f'alt="{e(caption)}" loading="lazy"></a><figcaption>{caption}, '
-                    f'<span class="cname">{default}</span></figcaption></figure>')
-    grid = f'<div class="figs">{"".join(figs)}</div>'
-    if len(have) < 2:
-        return grid
+    first = ok.get(default) or next(iter(ok.values()))
+    data = ''.join(f' data-{c}="spice/{p}"' for c, p in ok.items())
+    attrs = (' class="wide"' if wide else '') + ('' if default in ok else ' hidden')
+    img = (f'<a href="spice/{first}"><img class="sw" src="spice/{first}"{wh(first)}{data} '
+           f'alt="{html.escape(caption)}" loading="lazy"></a>')
+    if zones:
+        img = f'<div class="over">{img}{zones}</div>'
+    return f'<figure{attrs}>{img}<figcaption>{caption}, <span class="cname">{default}</span></figcaption></figure>'
+
+
+def sw_bar(have, default):
+    """The switch itself: slow, typical, fast"""
     buttons = []
     for c, name, cond in SWITCH_CORNERS:
         if c in have:
             on = c == default
             buttons.append(f'<button type="button" role="radio" data-corner="{c}" aria-checked="{"true" if on else "false"}"'
                            f'{"" if on else " tabindex=-1"}>{name}<span class="cv">{c} · {cond}</span></button>')
-    return (f'<div class="cornerset"><div class="cornersw" role="radiogroup" aria-label="Corner">'
-            f'{"".join(buttons)}</div>{grid}</div>')
+    return f'<div class="cornersw" role="radiogroup" aria-label="Corner">{"".join(buttons)}</div>'
+
+
+def switched(there, slots, default='tt', wh=lambda p: ''):
+    """Figures that change corner in place: a switch (slow, typical, fast) over a grid whose every image
+    holds each corner's figure; SWITCH_JS swaps them, every switch on the page together.
+    slots: [(caption, wide, {corner: path under spice/})]. One corner: no switch."""
+    have = [c for c, *_ in SWITCH_CORNERS if any(there(ps.get(c, '')) for _, _, ps in slots)]
+    if not have:
+        return ''
+    default = default if default in have else have[0]
+    figs = [f for f in (sw_figure(there, caption, wide, ps, have, default, wh) for caption, wide, ps in slots) if f]
+    grid = f'<div class="figs">{"".join(figs)}</div>'
+    if len(have) < 2:
+        return grid
+    return f'<div class="cornerset">{sw_bar(have, default)}{grid}</div>'
+
+
+def zones(svg, names):
+    """Where a timeline figure (nmi.py's) has each of its cases: the letters over its plot, as areas across
+    the figure for a .tabover -- [(name, left %, width %)], each from midway to its neighbours"""
+    try:
+        t = open(svg).read()
+        w = float(re.search(r"viewBox='0 0 ([\d.]+) ", t).group(1))
+        at = {k: float(x) for x, k in re.findall(r"<text x='([\d.]+)' y='[\d.]+'[^>]*>([A-Z])</text>", t) if k in names}
+    except (OSError, AttributeError, ValueError):
+        return []
+    xs = [at[k] for k in names if k in at]
+    if len(xs) != len(names) or len(xs) < 2 or xs != sorted(xs):
+        return []
+    edge = [max(0.0, xs[0] - (xs[1] - xs[0]) / 2)] + [(a + b) / 2 for a, b in zip(xs, xs[1:])] + [w]
+    return [(k, 100 * edge[i] / w, 100 * (edge[i + 1] - edge[i]) / w) for i, k in enumerate(names)]
+
+
+def slug(text):
+    return re.sub(r'[^a-z0-9]+', '-', text.lower()).strip('-')
+
+
+def tabbar(tabs, label, on, cls=''):
+    """A row of tab buttons (TABS_JS): [(name, inner html, attributes)]"""
+    return (f'<div class="tabsw{" " + cls if cls else ""}" role="tablist" aria-label="{html.escape(label)}">'
+            + ''.join(f'<button type="button" role="tab" data-tab="{html.escape(n)}" aria-selected="{"true" if n == on else "false"}"'
+                      f'{"" if n == on else " tabindex=-1"}{" " + a if a else ""}>{inner}</button>' for n, inner, a in tabs)
+            + '</div>')
 
 
 def whole_chip(base, pdk, how='hours, so run now and then and committed'):
@@ -828,10 +865,12 @@ def transistor(src, out):
     pads = []
     for pdk, (name, what) in PAD_SETS.items():
         d = f'pads/{pdk}'
+        tri = fig(f'{d}/tristate.svg', 'the data bus: turning on, and floating')
+        ins = fig(f'{d}/in.svg', 'inputs: pin to core on edges up to 120 ns, and where they switch')
+        clk = fig(f'{d}/clk_reset.svg', 'CLK and RESET: the Schmitt-trigger input')
+        # two columns of about one height (.pack): the tall figure beside two others
         g = grid(fig(f'{d}/out.svg', 'outputs: edges into 1–250 pF, and their drive'),
-                 fig(f'{d}/tristate.svg', 'the data bus: turning on, and floating'),
-                 fig(f'{d}/in.svg', 'inputs: pin to core on edges up to 120 ns, and where they switch'),
-                 fig(f'{d}/clk_reset.svg', 'CLK and RESET: the Schmitt-trigger input'), two=True)
+                 *([tri, ins, clk] if clk else [ins, tri]), two=True)
         if not g:
             continue
         libs = [(f'{d}/{os.path.basename(f)}', re.sub(r'^(gf180mcu_fd_io__|sg13g2_io_)', '', os.path.basename(f)[:-4]))
@@ -840,9 +879,9 @@ def transistor(src, out):
                       (f'{d}/energy_vs_load.svg', 'energy vs load'), (f'{d}/inputs.svg', 'inputs vs edge'),
                       (f'{d}/waveforms.svg', 'waveforms'), (f'{d}/pads.json', 'pads.json')])
         liberty = ', '.join(f'<a href="spice/{p}">{e(label)}</a>' for p, label in libs)
-        pads.append(f"""<p class="figtitle"><strong>{e(name)}</strong> <span class="muted">{e(what)} · {more}
-{'· Liberty: ' + liberty if liberty else ''}</span></p>
-{g}""")
+        pads.append((pdk, name, what, f"""<p class="muted">{more}
+{'· Liberty: ' + liberty if liberty else ''}</p>
+{g}"""))
     pad_part = []
     if pads:
         pad_part.append(f"""<h3 class="sec">The pads</h3>
@@ -852,7 +891,10 @@ data bus's tri-state pads turning on and floating, the inputs on edges up to 120
 input CLK and RESET take. Checked in every run against the committed results; their Liberty files
 replace the PDKs' own in the chips' pin-timing checks
 (<a href="{SERVER}/{REPO}/blob/main/asic/timing/pin_timing.py">pin_timing.py</a>).</p>
-{chr(10).join(pads)}""")
+<div class="tabset">{tabbar([(pdk, f'{e(name)}<span class="cv">{e(what)}</span>', '') for pdk, name, what, _ in pads], 'PDK', pads[0][0])}
+{chr(10).join(f'<div class="tabpane pack" data-tab="{pdk}"{"" if i == 0 else " hidden"}>{body}</div>'
+              for i, (pdk, _, _, body) in enumerate(pads))}
+</div>""")
 
     corners = [c for c in ('tt', 'ss', 'ff') if there(f'nmi/nmi_{c}.json')]
     if corners:
@@ -864,14 +906,26 @@ replace the PDKs' own in the chips' pin-timing checks
             cases = m['cases']
             a = cases.get('A', {})
             caught = sum(v['set_ns'] is not None and v['clear_after_clk_ns'] is not None for v in cases.values())
-            figs = links([(f'nmi/nmi_{c}.svg', 'all')] + [(f'nmi/nmi_{k}_{c}.svg', k) for k in cases])
             rows.append(f"<tr data-col=\"{c}\"><td class=\"nw\"><strong>{c}</strong> <span class=\"muted\">{m.get('volts', '')} V, "
                         f"{m.get('temp_c', '')} °C</span></td><td>{caught} of {len(cases)}</td>"
                         f"<td>{ns(a.get('set_ns'))}</td><td>{ns(a.get('clear_after_clk_ns'))}</td>"
-                        f"<td>{ns(a.get('held_low_ns'))}</td><td>{figs}</td></tr>")
-        g = switched(there, [('the six cases', True, {c: f'nmi/nmi_{c}.svg' for c in corners})]
-                     + [(f'{k}: {e(about.get(k, ""))}', False, {c: f'nmi/nmi_{k}_{c}.svg' for c in corners})
-                        for k in nmi[main_c]['cases']], default=main_c, wh=wh)
+                        f"<td>{ns(a.get('held_low_ns'))}</td></tr>")
+        ks = list(nmi[main_c]['cases'])
+        have = [c for c, *_ in SWITCH_CORNERS if c in corners]
+        areas = ''.join(f'<button type="button" class="zone" data-tab="{k}" style="left:{x:.2f}%;width:{w:.2f}%" '
+                        f'aria-label="case {k}: {e(about.get(k, ""))}"></button>'
+                        for k, x, w in zones(os.path.join(base, 'nmi', f'nmi_{main_c}.svg'), ks))
+        over = sw_figure(there, 'the six cases' + (': point at one, or pick it below' if areas else ''), True,
+                         {c: f'nmi/nmi_{c}.svg' for c in corners}, have, main_c, wh, areas)
+        each = [(k, sw_figure(there, f'{k}: {e(about.get(k, ""))}', True, {c: f'nmi/nmi_{k}_{c}.svg' for c in corners},
+                              have, main_c, wh)) for k in ks]
+        each = [(k, f) for k, f in each if f]
+        g = (f'<div class="cornerset">{sw_bar(have, main_c) if len(have) > 1 else ""}<div class="tabset">'
+             f'<div class="figs tabover">{over}</div>'
+             + (tabbar([(k, f'{k}<span class="cv">{e(about.get(k, ""))}</span>', '') for k, _ in each], 'NMI case', each[0][0], 'cases')
+                + ''.join(f'<div class="tabpane" data-tab="{k}"{"" if i == 0 else " hidden"}><div class="figs">{f}</div></div>'
+                          for i, (k, f) in enumerate(each)) if each else '')
+             + '</div></div>')
         parts.append(f"""<h3 class="sec">The NMI pulse catcher</h3>
 <p class="muted">The NMOS Z80 takes an NMI pulse of any width -- TwNMI, 80 ns at 4 MHz, is under half a
 clock -- not only one a clock edge sees: a flip-flop clocked by the NMI pin itself catches it and holds it
@@ -882,7 +936,7 @@ extracts them from the PDK's layouts, on the routed chip's wiring -- and run at 
 (<a href="{code}/nmi.py">nmi.py</a>).</p>
 <div class="scroll"><table>
 <thead><tr><th>Corner</th><th>Pulses caught and cleared</th><th>NMI pin falls → caught (A)</th>
-<th>CLK pin rises → cleared (A)</th><th>The core sees NMI for (A)</th><th>Figures</th></tr></thead>
+<th>CLK pin rises → cleared (A)</th><th>The core sees NMI for (A)</th></tr></thead>
 <tbody>
 {chr(10).join(rows)}
 </tbody>
@@ -910,12 +964,15 @@ datasheet's test conditions (<a href="{SERVER}/{REPO}/tree/main/asic/spice">asic
 
 GLITCH_REPO = os.environ.get('GLITCH_REPO', 'rejunity/ws3-z80-open-silicon-gf180mcu')
 VERDICT = {'clean': 'clean', 'runt': 'runt', 'double': 'extra edge'}
+RANK = {'clean': 0, 'runt': 1, 'double': 2}
 
 
 def computers(src, out):
-    """The site's section on the boards of 8-bit computers, over <src>/glitch/ (copied to <out>/glitch/):
-    results.json and one figure a scenario, as glitch/run.py of the tapeout chip's repository (GLITCH_REPO)
-    wrote them to its docs/glitch/, and source.json ({repo, ref, sha}: where pages.yml took them from)."""
+    """The site's section on the boards of 8-bit computers, over <src>/glitch/ (copied to <out>/glitch/), as
+    glitch/run.py of the tapeout chip's repository (GLITCH_REPO) wrote its docs/glitch/: results.json, and
+    for each scenario its circuit drawn (<name>.circuit.svg, set into the page), its waveforms as numbers
+    (<name>.json, which GLITCH_JS fetches and plots) and as a figure (<name>.svg); and source.json ({repo,
+    ref, sha}: where pages.yml took them from). One pane: a tab a computer, in it a tab a circuit."""
     s = os.path.join(src, 'glitch')
     if not os.path.isfile(os.path.join(s, 'results.json')):
         return ''
@@ -929,74 +986,114 @@ def computers(src, out):
     scen = doc.get('scenarios', {})
     machines = doc.get('machines') or [{'name': m, 'schematics': []}
                                        for m in dict.fromkeys(x['machine'] for x in scen.values())]
-    there = lambda n: os.path.isfile(os.path.join(base, f'{n}.svg'))
+    machines = [m for m in machines if m['name'] != 'chip'] + [m for m in machines if m['name'] == 'chip']
+    there = lambda f: os.path.isfile(os.path.join(base, f))
+    corners = [c for c, *_ in SWITCH_CORNERS]
 
     def verdicts(x):
-        return {c: x['corners'][c]['verdict'] for c in ('tt', 'ss', 'ff') if x['corners'].get(c, {}).get('verdict')}
+        return {c: x['corners'][c]['verdict'] for c in corners if x['corners'].get(c, {}).get('verdict')}
 
-    def badge(x):
-        vs = verdicts(x)
-        if len(set(vs.values())) == 1:
-            v = next(iter(vs.values()))
-            return f'<span class="vd {v}">{VERDICT.get(v, v)}</span>'
-        return ' '.join(f'<span class="vd {v}">{c}: {VERDICT.get(v, v)}</span>' for c, v in vs.items())
+    def worst(x):
+        return max(verdicts(x).values(), key=RANK.get, default='clean')
 
-    rows, shown = [], []
+    def drawing(n):
+        if not there(f'{n}.circuit.svg'):
+            return '', ''
+        t = open(os.path.join(base, f'{n}.circuit.svg')).read()
+        style = ''.join(re.findall(r'<style>(.*?)</style>', t, flags=re.S))
+        t = re.sub(r'<style>.*?</style>', '', t, flags=re.S)
+        m = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', t)
+        t = re.sub(r'(<svg[^>]*?) width="[\d.]+" height="[\d.]+"', r'\1', t, count=1)
+        return t.replace('<svg ', f'<svg style="max-width:{m.group(1)}px" ', 1).strip() if m else t.strip(), style
+
+    def numbers(n, x):
+        have = [c for c in corners if 'figures' in x['corners'].get(c, {}) or 'watch' in x['corners'].get(c, {})]
+        if not have:
+            return ''
+        name = {c: nm for c, nm, _ in SWITCH_CORNERS}
+        head = ''.join(f'<th data-gc="{c}">{name[c]}</th>' for c in have)
+        rows = []
+        for i, w in enumerate(x['corners'][have[0]].get('watch', [])):
+            cells = ''
+            for c in have:
+                y = x['corners'][c]['watch'][i]
+                cells += (f'<td data-gc="{c}">{len(y["switched_at"])}'
+                          + (f' <span class="vd {y["verdict"]}">{VERDICT.get(y["verdict"], y["verdict"])}</span>'
+                             if y['verdict'] != 'clean' else '') + '</td>')
+            rows.append(f'<tr><td>{e(w["what"])}: switches, of {w["expect"]} expected</td>{cells}</tr>')
+        for f in x['corners'][have[0]].get('figures', {}):
+            val = lambda v: f'{v:.2f}' if isinstance(v, float) else e(str(v))
+            rows.append(f'<tr><td>{e(f)}</td>' + ''.join(f'<td data-gc="{c}">{val(x["corners"][c].get("figures", {}).get(f, "-"))}</td>'
+                                                          for c in have) + '</tr>')
+        more = ' · '.join(([f'<a href="glitch/{n}.svg">the three corners side by side</a>'] if there(f'{n}.svg') else [])
+                          + [f'<a href="{blob}/docs/glitch/README.md#{n}">the long reading</a>'])
+        return f"""<details class="gl-num"><summary>Numbers and sources</summary>
+<p class="src">{e(x.get('source', ''))}. {more}</p>
+<div class="scroll"><table><thead><tr><th>{e(x['title'])}</th>{head}</tr></thead>
+<tbody>{''.join(rows)}</tbody></table></div></details>"""
+
+    css, tabs, panes, first = '', [], [], None
     for m in machines:
         mine = [(n, x) for n, x in scen.items() if x['machine'] == m['name']]
         if not mine:
             continue
         chip = m['name'] == 'chip'
-        links = '<br>'.join(f'<a class="wrap" href="{e(url)}">{e(label)}</a>' for label, url in m.get('schematics', []))
-        head = ('<strong>The chip alone</strong><br><span class="src">no board: its own pads, from the final '
-                'netlist and OpenSTA</span>' if chip else
-                f'<strong>{e(m["name"])}</strong>' + (f'<br><span class="src">{links}</span>' if links else ''))
-        for i, (n, x) in enumerate(mine):
-            more = ' · '.join(([f'<a href="glitch/{n}.svg">waveforms</a>'] if there(n) else [])
-                              + [f'<a href="{blob}/docs/glitch/README.md#{n}">figures</a>'])
-            rows.append('<tr>' + (f'<td rowspan="{len(mine)}" class="mach">{head}</td>' if i == 0 else '')
-                        + f'<td><strong>{e(x["title"])}</strong><br><span class="src">{e(x.get("source", ""))}</span></td>'
-                        f'<td>{e(x.get("risk", ""))}</td>'
-                        f'<td>{badge(x)}<br>{e(x.get("found", ""))}<br><span class="src">{more}</span></td></tr>')
-            if set(verdicts(x).values()) - {'clean'} and there(n):
-                shown.append((m['name'], n, x))
+        mid = slug(m['name'])
+        issues = [n for n, x in mine if worst(x) != 'clean' and not x.get('whatif')]
+        label = 'The chip alone' if chip else m['name']
+        if issues:
+            tabs.append((mid, f'{e(label)}<span class="n">{len(issues)}</span>',
+                         f'class="bad" aria-label="{e(label)}: {len(issues)} {"issue" if len(issues) == 1 else "issues"}"'))
+        else:
+            tabs.append((mid, e(label), f'class="ok" aria-label="{e(label)}: no issues"'))
+        first = first or mid
+        sub, bodies = [], []
+        on = issues[0] if issues else mine[0][0]
+        for n, x in mine:
+            v, vs = worst(x), verdicts(x)
+            svg, style = drawing(n)
+            css = css or style
+            title = x.get('tab') or x['title']
+            what = '<em>what if:</em> ' if x.get('whatif') else ''
+            sub.append((n, f'<i class="dot {v}"></i>{what}{e(title)}', f'title="{e(x["title"])}"'))
+            plot = (f'<div class="gl-plot" data-name="{n}" data-src="glitch/{n}.json" data-verdicts="{e(json.dumps(vs))}">'
+                    if there(f'{n}.json') else '<div class="gl-plot">')
+            plot += (f'<a class="gl-static" href="glitch/{n}.svg"><img src="glitch/{n}.svg"{img_wh(os.path.join(base, n + ".svg"))} '
+                     f'alt="{e(x["title"])}: waveforms" loading="lazy"></a>' if there(f'{n}.svg') else '') + '</div>'
+            bodies.append(f"""<div class="tabpane gl-sc" data-tab="{n}"{'' if n == on else ' hidden'}>
+<p class="gl-q"><span class="vd {v}">{VERDICT.get(v, v)}</span> <strong>{e(x.get('ask') or x['title'])}</strong>
+{e(x.get('answer') or x.get('found', ''))}</p>
+<div class="gl-body">{f'<div class="gl-circ">{svg}</div>' if svg else ''}{plot}</div>
+{numbers(n, x)}</div>""")
+        links = ' · '.join(f'<a href="{e(url)}">{e(lab)}</a>' for lab, url in m.get('schematics', []))
+        head = ('<span class="src">No board: its own pads, timed by OpenSTA on the final netlist.</span>' if chip else
+                f'<span class="src">Read from: {links}</span>' if links else '')
+        bar = tabbar(sub, f'{label}: circuits', on, 'gl-sub') if len(sub) > 1 else ''
+        panes.append(f"""<div class="tabpane gl-pane" data-tab="{mid}"{'' if mid == first else ' hidden'}>
+<div class="tabset gl-set">{bar}<p class="gl-from">{head}</p>
+{chr(10).join(bodies)}</div></div>""")
 
-    figs = []
-    for name, n, x in shown:
-        cap = f'{e(name)}: {e(x["title"])}'
-        figs.append(f"""<p class="figtitle"><strong>{cap}</strong> {badge(x)}</p>
-<p class="muted">{e(x.get('reading') or x.get('found', ''))}</p>
-<div class="figs"><figure class="wide"><a href="glitch/{n}.svg"><img src="glitch/{n}.svg"{img_wh(os.path.join(base, n + '.svg'))}
-alt="{cap}" loading="lazy"></a><figcaption>typical, slow and fast corner</figcaption></figure></div>""")
-    extra = (f"""<h3 class="sec">Where a node switched more often than it should</h3>
-{chr(10).join(figs)}""" if figs else '')
     n_boards = sum(1 for m in machines if m['name'] != 'chip' and any(x['machine'] == m['name'] for x in scen.values()))
     branch = meta.get('ref') or 'main'
     at = f'<a href="{SERVER}/{repo}/commit/{ref}">{e(repo.split("/")[-1])} @ {ref[:7]}</a>' \
          + (f', branch {e(branch)}' if branch != 'main' else '') if meta.get('sha') else \
          f'<a href="{SERVER}/{repo}">{e(repo.split("/")[-1])}</a>'
+    pal = doc.get('palette') or {}
+    series = ''.join(f'--s{i + 1}:{c};' for i, c in enumerate(pal.get('light', [])))
+    dark = ''.join(f'--s{i + 1}:{c};' for i, c in enumerate(pal.get('dark', [])))
     return f"""<h2 id="boards">On the boards of 8-bit computers</h2>
-<p class="muted">Can a pad switch twice in one clock? A CMOS pad is faster and stronger than the NMOS Z80's
-pins, and the boards were built around those: on a C64 a 6510 replica's R/W line, driven low just as it was
-being let go, dipped far enough to make a write the NMOS part never made. So the GF180 chip sent to wafer.space Run 3 ({at}) is put, pad by
-pad at transistor level, on circuits read from the schematics of {n_boards} machines: wherever a Z80 pin reaches
-a clock, a latch, a strobe or another driver without a buffer, and a faster edge, a stronger level or two
-pins changing on one clock edge could make that input see something more (<a href="{tree}/glitch">glitch/</a>:
-ngspice {e(str(doc.get('simulator', '')))}, the PDK's pad netlists, three corners; the boards' logic is
-macromodels, and what each drawing could not tell is in its
-<a href="{blob}/glitch/README.md">README</a>). Every watched node is counted at TTL levels:
-<span class="vd clean">clean</span> it switches as often as it should,
-<span class="vd runt">runt</span> one that should hold enters the band between 0.8 and 2.0 V,
-<span class="vd double">extra edge</span> one switches more often. All figures:
-<a href="{blob}/docs/glitch/README.md">docs/glitch</a>.</p>
-<div class="scroll"><table class="boards">
-<thead><tr><th>Computer, schematic</th><th>Part of the schematic simulated</th><th>Possible glitch</th>
-<th>Simulation result (tt, ss, ff)</th></tr></thead>
-<tbody>
-{chr(10).join(rows)}
-</tbody>
-</table></div>
-{extra}"""
+<p class="muted">Can a pad switch twice in one clock? A CMOS pad is faster and stronger than the NMOS Z80's pins
+that these boards were built around. The GF180 chip sent to wafer.space Run 3 ({at}) on circuits read from the
+schematics of {n_boards} computers, its pads at transistor level in ngspice {e(str(doc.get('simulator', '')))} at
+three corners (<a href="{tree}/glitch">glitch/</a>, <a href="{blob}/docs/glitch/README.md">every figure</a>).
+Green: every watched node switches as often as it should. A number: the circuits where one switches more often.</p>
+<style>{css}
+.gl{{{series}}}
+@media (prefers-color-scheme: dark){{.gl{{{dark}}}}}</style>
+<div class="gl tabset" id="gl">
+{tabbar(tabs, 'Computer', first, 'gl-tabs')}
+{chr(10).join(panes)}
+</div>"""
 
 
 def ci_page(src, out):
@@ -1181,15 +1278,94 @@ footer { color: var(--muted); font-size: 13px; margin-top: 36px; }
 .cornersw button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .cornersw .cv { margin-left: 7px; font-size: 12px; opacity: .8; }
 tr.sel > td, th.sel, td.sel { background: color-mix(in srgb, var(--link) 10%, var(--card)); }
-/* the boards table: a verdict's badge, a cell's small print, links that may wrap */
+/* a verdict's badge, a cell's small print */
 .vd { display: inline-block; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px;
   font-weight: 600; white-space: nowrap; color: var(--muted); }
+.vd.clean { border-color: #0aac23; }
 .vd.runt { border-color: #b7791f; color: #b7791f; }
-.vd.double { border-color: #c0392b; background: #c0392b; color: #fff; }
+.vd.double { border-color: #c62f2f; background: #c62f2f; color: #fff; }
 .src { font-size: 12.5px; color: var(--muted); }
-td a.wrap { white-space: normal; }
-table.boards td.mach { min-width: 150px; }
-table.boards td:nth-child(n+2) { min-width: 210px; }
+/* tabs (tabbar, TABS_JS): the corner switch's pills over one pane of several; a figure whose areas pick a tab */
+.tabsw { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0; }
+.tabsw button { font: inherit; font-size: 14px; padding: 4px 12px; border: 1px solid var(--line);
+  border-radius: 999px; background: var(--card); color: var(--fg); cursor: pointer; }
+.tabsw button[aria-selected="true"] { background: var(--link); border-color: var(--link); color: var(--bg); }
+.tabsw button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.tabsw .cv { margin-left: 7px; font-size: 12px; opacity: .8; }
+.tabsw.cases button:not([aria-selected="true"]) .cv { display: none; }
+.tabset > .tabpane > .figs, .figs.tabover { margin: 0; }
+.tabpane > p.muted { margin: 0 0 8px; font-size: 14px; }
+/* a pane of figures of unlike heights: two columns, each filled */
+.pack > .figs.two { display: block; columns: 2; column-gap: 12px; }
+.pack > .figs.two figure { break-inside: avoid; margin: 0 0 12px; }
+@media (max-width: 760px) { .pack > .figs.two { columns: 1; } }
+.over { position: relative; }
+.over .zone { position: absolute; top: 0; bottom: 0; border: 0; padding: 0; background: transparent; cursor: pointer; }
+.over .zone.on { background: color-mix(in srgb, var(--link) 11%, transparent); box-shadow: inset 0 3px 0 var(--link); }
+.over .zone:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+/* the boards section (computers, GLITCH_JS): a tab a computer, green or with its count of issues; in its
+   pane a tab a circuit, the circuit drawn and one plot with its corner and case */
+.gl { --good: #0aac23; --goodink: #06791a; --bad: #c62f2f; --warn: #fbb315; margin: 0 0 18px; }
+@media (prefers-color-scheme: dark) { .gl { --goodink: #4fd465; } }
+.gl-tabs { padding-top: 2px; }
+.gl-tabs button, .gl-sub button { display: inline-flex; align-items: center; gap: 6px; }
+.gl-tabs button.ok { border-color: var(--good); background: color-mix(in srgb, var(--good) 13%, var(--card)); }
+.gl-tabs button.ok::before { content: "\\2713"; color: var(--goodink); font-weight: 700; }
+.gl-tabs .n { display: inline-grid; place-items: center; min-width: 19px; height: 19px; padding: 0 5px;
+  border-radius: 10px; background: var(--bad); color: #fff; font-size: 12px; font-weight: 700; line-height: 1; }
+.gl-tabs button[aria-selected="true"], .gl-sub button[aria-selected="true"] { background: var(--card);
+  border-color: var(--fg); color: var(--fg); box-shadow: 0 0 0 1.5px var(--fg); font-weight: 600; }
+.gl-tabs button.ok[aria-selected="true"] { background: color-mix(in srgb, var(--good) 13%, var(--card)); }
+.gl-pane { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px 14px 10px; }
+.gl-set { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+.gl-set > .tabpane { flex: 0 0 100%; min-width: 0; }
+.gl-from { margin: 4px 0 4px auto; }
+.gl-sub { padding: 6px 0 4px; }
+.gl-sub button { font-size: 13px; padding: 3px 10px; }
+.gl-sub em { font-style: normal; color: var(--muted); }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--good); flex: none; }
+.dot.runt { background: var(--warn); border-radius: 0; }
+.dot.double { background: var(--bad); border-radius: 2px; transform: rotate(45deg); }
+.gl-q { margin: 8px 0; font-size: 14.5px; }
+.gl-body { display: grid; grid-template-columns: minmax(0, 47fr) minmax(0, 56fr); gap: 8px 20px; align-items: start; }
+@media (max-width: 860px) { .gl-body { grid-template-columns: minmax(0, 1fr); } }
+.gl-circ svg { display: block; width: 100%; height: auto; }
+.gl-static img { display: block; max-width: 100%; height: auto; background: #fff; border-radius: 6px; }
+.gl-ctl { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { font: inherit; font-size: 13px; padding: 3px 10px; border: 0; background: none; color: var(--fg);
+  cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-checked="true"] { background: var(--fg); color: var(--card); }
+.seg button:focus-visible, .gl-legend button:focus-visible, .gl-reset:focus-visible, .gl-svg:focus-visible {
+  outline: 2px solid var(--link); outline-offset: -2px; }
+.gl-reset { font: inherit; font-size: 13px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--card); color: var(--link); cursor: pointer; }
+.gl-legend { display: flex; flex-wrap: wrap; gap: 0 4px; margin: 6px 0 0; }
+.gl-legend button { font: inherit; font-size: 12.5px; padding: 2px 6px; border: 0; border-radius: 6px; background: none;
+  color: var(--fg); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.gl-legend button[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; }
+.gl-legend button[aria-pressed="false"] .key { opacity: .3; }
+.key { display: inline-block; width: 16px; height: 3px; border-radius: 2px; flex: none; }
+.gl-wrap { position: relative; }
+.gl-svg { display: block; width: 100%; touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.gl-svg text { font-size: 11px; fill: var(--muted); }
+.gl-grid { stroke: var(--line); }
+.gl-ref { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.gl-band { fill: var(--muted); opacity: .07; }
+.gl-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.gl-hair { stroke: var(--muted); }
+.gl-pt { stroke: var(--card); stroke-width: 2; }
+.gl-sel { fill: var(--link); opacity: .15; }
+.gl-tip { position: absolute; pointer-events: none; z-index: 2; padding: 6px 9px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--card); box-shadow: 0 2px 10px rgba(0, 0, 0, .16); font-size: 12.5px; white-space: nowrap; }
+.gl-tip .h, .gl-tip span { color: var(--muted); }
+.gl-tip .r { display: flex; align-items: center; gap: 6px; }
+.gl-tip b { font-variant-numeric: tabular-nums; }
+.gl-hint { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+.gl-num { margin: 8px 0 0; }
+.gl-num table { font-size: 13px; }
+.gl-num th, .gl-num td { padding: 5px 10px; }
 '''
 
 # the corner switch (switched()): every switch on the page shows one corner -- its figures' images
@@ -1244,6 +1420,346 @@ SWITCH_JS = '''<script>
   });
   var on = document.querySelector('.cornersw [aria-checked="true"]');
   if (on) pick(on.getAttribute('data-corner'));
+})();
+</script>'''
+
+
+# tabs (tabbar()): a .tabset shows the one .tabpane its selected tab names; arrow keys step through the
+# tabs. A .tabover figure's .zone areas select too, on a click anywhere and when a mouse passes over
+# them. Sets nest (each handles its own children) and say "tabpick" when one is shown.
+TABS_JS = r'''<script>
+(function () {
+  function init(set) {
+    var bar = set.querySelector(':scope > [role=tablist]');
+    if (!bar) return;
+    var tabs = Array.prototype.slice.call(bar.querySelectorAll('[role=tab]'));
+    var zones = set.querySelectorAll(':scope > .tabover .zone');
+    function pick(name, focus) {
+      tabs.forEach(function (b) {
+        var on = b.getAttribute('data-tab') === name;
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.tabIndex = on ? 0 : -1;
+        if (on && focus) b.focus();
+      });
+      set.querySelectorAll(':scope > .tabpane').forEach(function (p) { p.hidden = p.getAttribute('data-tab') !== name; });
+      zones.forEach(function (z) { z.classList.toggle('on', z.getAttribute('data-tab') === name); });
+      set.dispatchEvent(new CustomEvent('tabpick', {detail: name, bubbles: true}));
+    }
+    bar.addEventListener('click', function (ev) {
+      var b = ev.target.closest('[role=tab]');
+      if (b) pick(b.getAttribute('data-tab'));
+    });
+    bar.addEventListener('keydown', function (ev) {
+      var i = tabs.indexOf(document.activeElement);
+      var d = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[ev.key];
+      if (i < 0 || !d) return;
+      ev.preventDefault();
+      pick(tabs[(i + d + tabs.length) % tabs.length].getAttribute('data-tab'), true);
+    });
+    zones.forEach(function (z) {
+      var name = z.getAttribute('data-tab');
+      z.addEventListener('click', function () { pick(name); });
+      z.addEventListener('pointerenter', function (ev) { if (ev.pointerType === 'mouse') pick(name); });
+    });
+    var on = bar.querySelector('[aria-selected="true"]') || tabs[0];
+    if (on) pick(on.getAttribute('data-tab'));
+  }
+  document.querySelectorAll('.tabset').forEach(init);
+})();
+</script>'''
+
+
+# the boards section's plots (computers()): each .gl-plot fetches its scenario's waveforms when first
+# shown and draws one plot of them -- the corner and, where a scenario was run several ways, the case
+# chosen above it; the legend turns traces off; the pointer (or the arrow keys) reads every trace at one
+# time; a drag along the plot zooms into that time, a double click or Reset goes back. The corner is
+# one for the whole section.
+GLITCH_JS = r'''<script>
+(function () {
+  var root = document.getElementById('gl');
+  if (!root || !window.fetch) return;
+  var SVG = 'http://www.w3.org/2000/svg';
+  var CORNERS = [['ss', 'Slow', '4.5 V, 125 °C'], ['tt', 'Typical', '5.0 V, 25 °C'], ['ff', 'Fast', '5.5 V, −40 °C']];
+  var WORD = {clean: 'clean', runt: 'runt', double: 'extra edge'};
+  var corner = 'tt', plots = [], uid = 0;
+
+  function el(tag, attrs, text) {
+    var n = document.createElement(tag), k;
+    for (k in attrs || {}) n.setAttribute(k, attrs[k]);
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function sv(tag, attrs, text) {
+    var n = document.createElementNS(SVG, tag), k;
+    for (k in attrs || {}) n.setAttribute(k, attrs[k]);
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function step(span, n) {          // a round tick step that gives about n ticks
+    var raw = span / n, p = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), f = raw / p;
+    return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p;
+  }
+  function at(tr, t) {              // a trace's level at a time, between its points
+    var a = 0, b = tr.t.length - 1, m;
+    if (t < tr.t[0] || t > tr.t[b]) return null;
+    while (b - a > 1) { m = (a + b) >> 1; if (tr.t[m] <= t) a = m; else b = m; }
+    return tr.t[b] === tr.t[a] ? tr.v[a] : tr.v[a] + (tr.v[b] - tr.v[a]) * (t - tr.t[a]) / (tr.t[b] - tr.t[a]);
+  }
+  function fmt(x) { return (Math.round(x * 10) / 10).toString(); }
+
+  function views(p) { return p.data.corners[corner] || p.data.corners.tt || []; }
+  function view(p) {
+    var vs = views(p), i;
+    for (i = 0; i < vs.length; i++) if (vs[i].label === p.view) return vs[i];
+    return vs[0];
+  }
+
+  function radios(group, attr, value) {
+    group.querySelectorAll('button').forEach(function (b) {
+      var on = b.getAttribute(attr) === value;
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
+    });
+  }
+  function keys(group, attr, pick) {
+    group.addEventListener('click', function (ev) {
+      var b = ev.target.closest('button');
+      if (b) pick(b.getAttribute(attr));
+    });
+    group.addEventListener('keydown', function (ev) {
+      var bs = Array.prototype.slice.call(group.querySelectorAll('button')), i = bs.indexOf(document.activeElement);
+      var d = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[ev.key];
+      if (i < 0 || !d) return;
+      ev.preventDefault();
+      var b = bs[(i + d + bs.length) % bs.length];
+      pick(b.getAttribute(attr));
+      b.focus();
+    });
+  }
+
+  function build(p) {
+    var d = p.data, box = p.box, lo = 0, hi = 1;
+    box.textContent = '';
+    p.view = d['default'];
+    CORNERS.forEach(function (c) {
+      (d.corners[c[0]] || []).forEach(function (v) {
+        v.traces.forEach(function (tr) {
+          tr.v.forEach(function (y) { if (y < lo) lo = y; if (y > hi) hi = y; });
+        });
+      });
+    });
+    p.y = [Math.floor(lo * 2 - 0.2) / 2, Math.ceil(hi * 2 + 0.2) / 2];
+    var ctl = el('div', {'class': 'gl-ctl'});
+    p.cg = el('div', {'class': 'seg', role: 'radiogroup', 'aria-label': 'Process corner'});
+    CORNERS.forEach(function (c) {
+      if (!d.corners[c[0]]) return;
+      var v = p.verdicts[c[0]] || 'clean';
+      var b = el('button', {type: 'button', role: 'radio', 'data-c': c[0], title: c[2] + ': ' + (WORD[v] || v)});
+      b.appendChild(el('i', {'class': 'dot ' + v}));
+      b.appendChild(document.createTextNode(c[1]));
+      p.cg.appendChild(b);
+    });
+    keys(p.cg, 'data-c', setCorner);
+    ctl.appendChild(p.cg);
+    if (views(p).length > 1) {
+      p.vg = el('div', {'class': 'seg', role: 'radiogroup', 'aria-label': 'Case simulated'});
+      views(p).forEach(function (v) { p.vg.appendChild(el('button', {type: 'button', role: 'radio', 'data-v': v.label}, v.label)); });
+      keys(p.vg, 'data-v', function (label) { p.view = label; p.zoom = null; p.hover = null; legend(p); draw(p); });
+      ctl.appendChild(p.vg);
+    }
+    p.reset = el('button', {type: 'button', 'class': 'gl-reset', hidden: ''}, 'Reset zoom');
+    p.reset.addEventListener('click', function () { p.zoom = null; draw(p); });
+    ctl.appendChild(p.reset);
+    box.appendChild(ctl);
+    p.lg = el('div', {'class': 'gl-legend'});
+    box.appendChild(p.lg);
+    p.wrap = el('div', {'class': 'gl-wrap'});
+    p.svg = sv('svg', {'class': 'gl-svg', tabindex: '0', role: 'img'});
+    p.tip = el('div', {'class': 'gl-tip', hidden: ''});
+    p.wrap.appendChild(p.svg);
+    p.wrap.appendChild(p.tip);
+    box.appendChild(p.wrap);
+    box.appendChild(el('p', {'class': 'gl-hint'}, 'Dashed: the TTL levels, low under 0.8 V and high over 2.0 V. Drag along the plot to zoom.'));
+    p.off = {};
+    events(p);
+    legend(p);
+  }
+
+  function legend(p) {
+    p.lg.textContent = '';
+    view(p).traces.forEach(function (tr) {
+      var k = p.data.signals.indexOf(tr.name) + 1;
+      var b = el('button', {type: 'button', 'aria-pressed': p.off[tr.name] ? 'false' : 'true'});
+      var key = el('i', {'class': 'key'});
+      key.style.background = 'var(--s' + k + ')';
+      b.appendChild(key);
+      b.appendChild(document.createTextNode(tr.name));
+      b.addEventListener('click', function () { p.off[tr.name] = !p.off[tr.name]; legend(p); draw(p); });
+      p.lg.appendChild(b);
+    });
+  }
+
+  function draw(p) {
+    var v = view(p), svg = p.svg, W = Math.max(260, Math.floor(p.wrap.clientWidth)), H = 250;
+    var m = {l: 30, r: 40, t: 8, b: 22}, pw = W - m.l - m.r, ph = H - m.t - m.b, tmax = 0;
+    p.w = W;
+    p.dirty = false;
+    radios(p.cg, 'data-c', corner);
+    if (p.vg) radios(p.vg, 'data-v', v.label);
+    p.reset.hidden = !p.zoom;
+    v.traces.forEach(function (tr) { tmax = Math.max(tmax, tr.t[tr.t.length - 1]); });
+    var x0 = p.zoom ? p.zoom[0] : 0, x1 = p.zoom ? p.zoom[1] : tmax, y0 = p.y[0], y1 = p.y[1];
+    var X = function (t) { return m.l + (t - x0) / (x1 - x0) * pw; };
+    var Y = function (u) { return m.t + (y1 - u) / (y1 - y0) * ph; };
+    p.geo = {m: m, pw: pw, ph: ph, x0: x0, x1: x1, X: X, Y: Y, T: function (px) { return x0 + (px - m.l) / pw * (x1 - x0); }};
+    svg.textContent = '';
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.setAttribute('height', H);
+    svg.setAttribute('aria-label', p.title + ': ' + v.label + ', ' + corner + ' corner. Waveforms over ' + fmt(x1 - x0) + ' ns.');
+    var id = 'glc' + p.id, clip = sv('clipPath', {id: id}), u, t, s;
+    clip.appendChild(sv('rect', {x: m.l, y: m.t - 2, width: pw, height: ph + 4}));
+    svg.appendChild(clip);
+    svg.appendChild(sv('rect', {'class': 'gl-band', x: m.l, y: Y(2.0), width: pw, height: Y(0.8) - Y(2.0)}));
+    for (u = Math.ceil(y0); u <= y1; u++) {
+      svg.appendChild(sv('line', {'class': 'gl-grid', x1: m.l, x2: m.l + pw, y1: Y(u), y2: Y(u)}));
+      svg.appendChild(sv('text', {x: m.l - 6, y: Y(u) + 3.5, 'text-anchor': 'end'}, u === Math.floor(y1) ? u + ' V' : '' + u));
+    }
+    s = step(x1 - x0, Math.max(3, Math.floor(pw / 70)));
+    for (t = Math.ceil(x0 / s) * s; t <= x1 + 1e-9; t += s) {
+      svg.appendChild(sv('line', {'class': 'gl-grid', x1: X(t), x2: X(t), y1: m.t + ph, y2: m.t + ph + 4}));
+      svg.appendChild(sv('text', {x: X(t), y: H - 6, 'text-anchor': 'middle'}, fmt(t) + (t + s > x1 + 1e-9 ? ' ns' : '')));
+    }
+    [[2.0, '2.0 V'], [0.8, '0.8 V']].forEach(function (r) {
+      svg.appendChild(sv('line', {'class': 'gl-ref', x1: m.l, x2: m.l + pw, y1: Y(r[0]), y2: Y(r[0])}));
+      svg.appendChild(sv('text', {x: m.l + pw + 5, y: Y(r[0]) + 3.5}, r[1]));
+    });
+    var g = sv('g', {'clip-path': 'url(#' + id + ')'});
+    v.traces.forEach(function (tr) {
+      if (p.off[tr.name]) return;
+      var pts = [], i;
+      for (i = 0; i < tr.t.length; i++) pts.push(X(tr.t[i]).toFixed(1) + ',' + Y(tr.v[i]).toFixed(1));
+      var line = sv('polyline', {'class': 'gl-line', points: pts.join(' ')});
+      line.style.stroke = 'var(--s' + (p.data.signals.indexOf(tr.name) + 1) + ')';
+      g.appendChild(line);
+    });
+    svg.appendChild(g);
+    p.hg = sv('g', {'class': 'gl-hover'});
+    svg.appendChild(p.hg);
+    p.sel = sv('rect', {'class': 'gl-sel', y: m.t, height: ph, width: 0, visibility: 'hidden'});
+    svg.appendChild(p.sel);
+    hover(p);
+  }
+
+  function hover(p) {
+    var g = p.geo, v = view(p), t = p.hover;
+    p.hg.textContent = '';
+    p.tip.textContent = '';
+    if (t == null || t < g.x0 || t > g.x1) { p.tip.hidden = true; return; }
+    var x = g.X(t), rows = 0;
+    p.hg.appendChild(sv('line', {'class': 'gl-hair', x1: x, x2: x, y1: g.m.t, y2: g.m.t + g.ph}));
+    p.tip.appendChild(el('div', {'class': 'h'}, fmt(t) + ' ns'));
+    v.traces.forEach(function (tr) {
+      if (p.off[tr.name]) return;
+      var u = at(tr, t), k = p.data.signals.indexOf(tr.name) + 1;
+      if (u == null) return;
+      var dot = sv('circle', {'class': 'gl-pt', cx: x, cy: g.Y(u), r: 4});
+      dot.style.fill = 'var(--s' + k + ')';
+      p.hg.appendChild(dot);
+      var row = el('div', {'class': 'r'}), key = el('i', {'class': 'key'});
+      key.style.background = 'var(--s' + k + ')';
+      row.appendChild(key);
+      row.appendChild(el('b', null, u.toFixed(2) + ' V'));
+      row.appendChild(el('span', null, tr.name));
+      p.tip.appendChild(row);
+      rows++;
+    });
+    p.tip.hidden = !rows;
+    if (rows) {
+      var w = p.tip.offsetWidth, left = x + 12;
+      if (left + w > p.w - 4) left = x - 12 - w;
+      p.tip.style.left = Math.max(0, left) + 'px';
+      p.tip.style.top = (g.m.t + 4) + 'px';
+    }
+  }
+
+  function events(p) {
+    var svg = p.svg, drag = null;
+    function px(ev) { return ev.clientX - svg.getBoundingClientRect().left; }
+    function inside(x) { var g = p.geo; return Math.min(g.m.l + g.pw, Math.max(g.m.l, x)); }
+    svg.addEventListener('pointermove', function (ev) {
+      if (!p.geo) return;
+      var x = inside(px(ev));
+      if (drag != null) {
+        p.sel.setAttribute('x', Math.min(drag, x));
+        p.sel.setAttribute('width', Math.abs(x - drag));
+        p.sel.setAttribute('visibility', Math.abs(x - drag) > 6 ? 'visible' : 'hidden');
+      }
+      p.hover = p.geo.T(x);
+      hover(p);
+    });
+    svg.addEventListener('pointerleave', function () { if (drag == null) { p.hover = null; hover(p); } });
+    svg.addEventListener('pointerdown', function (ev) {
+      if (ev.pointerType === 'touch' || ev.button !== 0 || !p.geo) return;
+      drag = inside(px(ev));
+      try { svg.setPointerCapture(ev.pointerId); } catch (e) {}
+    });
+    svg.addEventListener('pointerup', function (ev) {
+      if (drag == null) return;
+      var a = drag, b = inside(px(ev)), g = p.geo;
+      drag = null;
+      p.sel.setAttribute('visibility', 'hidden');
+      if (Math.abs(b - a) > 6) { p.zoom = [g.T(Math.min(a, b)), g.T(Math.max(a, b))]; draw(p); }
+    });
+    svg.addEventListener('pointercancel', function () { drag = null; if (p.sel) p.sel.setAttribute('visibility', 'hidden'); });
+    svg.addEventListener('dblclick', function () { if (p.zoom) { p.zoom = null; draw(p); } });
+    svg.addEventListener('keydown', function (ev) {
+      var g = p.geo, d = {ArrowRight: 1, ArrowLeft: -1}[ev.key];
+      if (!g) return;
+      if (ev.key === 'Escape') { p.hover = null; hover(p); return; }
+      if (!d) return;
+      ev.preventDefault();
+      var t = p.hover == null ? (g.x0 + g.x1) / 2 : p.hover + d * (g.x1 - g.x0) / (ev.shiftKey ? 10 : 100);
+      p.hover = Math.min(g.x1, Math.max(g.x0, t));
+      hover(p);
+    });
+    svg.addEventListener('blur', function () { p.hover = null; hover(p); });
+  }
+
+  function setCorner(c) {
+    corner = c;
+    root.querySelectorAll('[data-gc]').forEach(function (n) { n.classList.toggle('sel', n.getAttribute('data-gc') === c); });
+    plots.forEach(function (p) { p.dirty = true; });
+    refresh();
+  }
+
+  function refresh() {
+    root.querySelectorAll('.gl-plot[data-src]').forEach(function (box) {
+      if (!box.offsetParent) return;                 // in a pane that is not shown
+      var p = box.glPlot;
+      if (!p) {
+        p = box.glPlot = {box: box, id: ++uid, verdicts: {}, title: (box.closest('.gl-sc').querySelector('.gl-q strong') || {}).textContent || ''};
+        try { p.verdicts = JSON.parse(box.getAttribute('data-verdicts') || '{}'); } catch (e) {}
+        plots.push(p);
+        fetch(box.getAttribute('data-src')).then(function (r) {
+          if (!r.ok) throw new Error(r.status);
+          return r.json();
+        }).then(function (d) {
+          if (!d.corners || !d.signals) throw new Error('no waveforms');
+          p.data = d;
+          build(p);
+          if (box.offsetParent) draw(p); else p.dirty = true;
+        }).catch(function () { p.failed = true; });  // the static figure stays
+        return;
+      }
+      if (p.data && (p.dirty || Math.abs(p.wrap.clientWidth - p.w) > 1)) draw(p);
+    });
+  }
+
+  root.addEventListener('tabpick', refresh);
+  if (window.ResizeObserver) new ResizeObserver(function () { window.requestAnimationFrame(refresh); }).observe(root);
+  else window.addEventListener('resize', refresh);
+  root.querySelectorAll('[data-gc]').forEach(function (n) { n.classList.toggle('sel', n.getAttribute('data-gc') === corner); });
+  refresh();
 })();
 </script>'''
 
@@ -1350,6 +1866,7 @@ def site(src, out):
 <title>rz80 builds</title>
 <style>
 {SITE_CSS}</style>
+<noscript><style>.tabpane[hidden] {{ display: block !important; }}</style></noscript>
 </head>
 <body class="withnav">
 <main>
@@ -1396,6 +1913,8 @@ with 1K Tiny BASIC. Chip: the board as a Z80 replacement, the bus on its pins. E
 or <a href="{SERVER}/{REPO}/blob/main/.github/workflows/transistor.yml">transistor.yml</a> (by hand). Every run, failed ones included, also keeps its bitstreams, GDS and logs
 as artifacts on the <a href="{SERVER}/{REPO}/actions/workflows/targets.yml">Actions</a> tab for 14 days.</footer>
 </main>
+{TABS_JS}
+{GLITCH_JS if on_boards else ''}
 {NAV_JS}
 </body>
 </html>

@@ -86,9 +86,9 @@ jobs:
           GLITCH_REPO: rejunity/ws3-z80-open-silicon-gf180mcu
           GLITCH_REFS: main pad-glitch      # the first of these branches that has docs/glitch
         run: |
-          # docs/glitch/ of the wafer.space Run 3 chip: results.json and one
-          # figure a scenario, which that repository's glitch.yml checks on
-          # every push. Public, so no token; missing, the site has no such
+          # docs/glitch/ of the wafer.space Run 3 chip: results.json and, for each
+          # scenario, its circuit drawn, its waveforms as numbers and as a
+          # figure; that repository's glitch.yml checks them on every push. Public, so no token; missing, the site has no such
           # section.
           for ref in $GLITCH_REFS; do
             rm -rf dl/glitch-repo
@@ -97,7 +97,7 @@ jobs:
                && [ -f dl/glitch-repo/docs/glitch/results.json ]; then
               sha=$(git -C dl/glitch-repo rev-parse HEAD)
               mkdir -p dist/glitch
-              cp dl/glitch-repo/docs/glitch/results.json dl/glitch-repo/docs/glitch/*.svg dist/glitch/
+              cp dl/glitch-repo/docs/glitch/*.json dl/glitch-repo/docs/glitch/*.svg dist/glitch/
               printf '{"repo": "%s", "ref": "%s", "sha": "%s"}\n' "$GLITCH_REPO" "$ref" "$sha" > dist/glitch/source.json
               echo "glitch results from $GLITCH_REPO $ref @ ${sha:0:7}" | tee -a "$GITHUB_STEP_SUMMARY"
               break
