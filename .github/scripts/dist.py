@@ -1337,7 +1337,7 @@ def site(src, out):
 
     at_transistor, on_boards, c_model = transistor(src, out), computers(src, out), cfast_bench(src, out)
     sections = [('asic', 'ASIC'), ('transistor', 'Transistor-level sim', at_transistor),
-                ('boards', '8-bit boards', on_boards), ('core', 'Core'),
+                ('boards', '8-bit computers', on_boards), ('core', 'Core'),
                 ('fpga', 'FPGA'), ('cfast', 'C', c_model)]
     nav = '<span aria-hidden="true">|</span>'.join(f'<a href="#{i}">{name}</a>' for i, name, *there in sections
                                                    if all(there))
