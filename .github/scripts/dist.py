@@ -661,6 +661,45 @@ def img_wh(path):
     return f' width="{round(float(wh[0]))}" height="{round(float(wh[1]))}"' if wh else ''
 
 
+# svgplot's figures are drawn on white with their colours as attributes. Shown as images they cannot take the
+# page's colours, but an SVG image does answer prefers-color-scheme itself: theme_svgs() gives each a style
+# sheet for dark mode (a rule beats an attribute): the page's dark surface and inks, and for the series the dark
+# steps of the same hues that the interactive plots use.
+SVG_DARK = {
+    'fill': {'white': '#1d1d1c', '#111': '#ebeae6', '#444': '#b4b3ad', '#555': '#b4b3ad', '#666': '#a2a19b',
+             '#777': '#a2a19b', '#888': '#a2a19b', '#c0392b': '#eb6263', '#9a7b12': '#d28e05', '#2b7a2b': '#0aac23',
+             '#e3f2e1': '#1d3320'},
+    'stroke': {'#111': '#ebeae6', '#555': '#a2a19b', '#666': '#a2a19b', '#777': '#a2a19b', '#888': '#a2a19b',
+               '#999': '#8a8983', '#bbb': '#5a5954',
+               '#e6e6e6': '#34332f', '#ececec': '#34332f', '#e4e4e4': '#34332f', '#d4d4d4': '#3d3c38', '#f2f2f2': '#2a2a28',
+               '#d6dbe1': '#34332f', '#a5b1c2': '#6b7380', '#e3b341': '#d28e05',
+               '#1f6fb4': '#338ced', '#1f4f9a': '#7aa7f5', '#9db4dc': '#56719f', '#2b9a3e': '#0aac23',
+               '#d1352b': '#eb6263', '#c0392b': '#eb6263', '#8b56b8': '#9887ef', '#d35400': '#e76624',
+               '#e07b10': '#e76624', '#c9a227': '#d28e05', '#0f766e': '#00a888', '#7a5a48': '#b08a72'},
+}
+
+
+def theme_svgs(root):
+    """Every figure of svgplot's under root (an svg on a white rectangle) gets SVG_DARK as a style sheet"""
+    series = {**SVG_DARK['stroke'], **SVG_DARK['fill']}
+    css = ('<style>@media (prefers-color-scheme: dark){text{fill:#ebeae6}'
+           + ''.join(f"[{a}='{k}']{{{a}:{v}}}" for a in ('fill', 'stroke')
+                     for k, v in (series if a == 'fill' else SVG_DARK['stroke']).items()) + '}</style>')
+    n = 0
+    for folder, _, files in os.walk(root):
+        for f in files:
+            path = os.path.join(folder, f)
+            if not f.endswith('.svg') or f.endswith('.circuit.svg'):
+                continue
+            text = open(path).read()
+            if "fill='white'" not in text[:400] or 'prefers-color-scheme' in text:
+                continue
+            at = text.index('>') + 1
+            open(path, 'w').write(text[:at] + css + text[at:])
+            n += 1
+    return n
+
+
 def spice_helpers(base):
     """there / fig / grid / links / wh over a page's spice/ directory (base), linked as spice/..."""
     e = html.escape
@@ -922,7 +961,8 @@ replace the PDKs' own in the chips' pin-timing checks
         each = [(k, f) for k, f in each if f]
         g = (f'<div class="cornerset">{sw_bar(have, main_c) if len(have) > 1 else ""}<div class="tabset">'
              f'<div class="figs tabover">{over}</div>'
-             + (tabbar([(k, f'{k}<span class="cv">{e(about.get(k, ""))}</span>', '') for k, _ in each], 'NMI case', each[0][0], 'cases')
+             + (tabbar([(k, k, f'title="{e(about.get(k, ""))}" aria-label="case {k}: {e(about.get(k, ""))}"') for k, _ in each],
+                       'NMI case', each[0][0], 'cases')
                 + ''.join(f'<div class="tabpane" data-tab="{k}"{"" if i == 0 else " hidden"}><div class="figs">{f}</div></div>'
                           for i, (k, f) in enumerate(each)) if each else '')
              + '</div></div>')
@@ -962,17 +1002,16 @@ datasheet's test conditions (<a href="{SERVER}/{REPO}/tree/main/asic/spice">asic
 {SWITCH_JS}"""
 
 
-GLITCH_REPO = os.environ.get('GLITCH_REPO', 'rejunity/ws3-z80-open-silicon-gf180mcu')
 VERDICT = {'clean': 'clean', 'runt': 'runt', 'double': 'extra edge'}
 RANK = {'clean': 0, 'runt': 1, 'double': 2}
 
 
 def computers(src, out):
     """The site's section on the boards of 8-bit computers, over <src>/glitch/ (copied to <out>/glitch/), as
-    glitch/run.py of the tapeout chip's repository (GLITCH_REPO) wrote its docs/glitch/: results.json, and
-    for each scenario its circuit drawn (<name>.circuit.svg, set into the page), its waveforms as numbers
-    (<name>.json, which GLITCH_JS fetches and plots) and as a figure (<name>.svg); and source.json ({repo,
-    ref, sha}: where pages.yml took them from). One pane: a tab a computer, in it a tab a circuit."""
+    the pad test-set's run.py wrote its docs/glitch/ (pages.yml fetches it): results.json, and for each
+    scenario its circuit drawn (<name>.circuit.svg, set into the page), its waveforms as numbers
+    (<name>.json, which GLITCH_JS fetches and plots) and as a figure (<name>.svg). One pane: a tab a
+    computer, in it a tab a circuit."""
     s = os.path.join(src, 'glitch')
     if not os.path.isfile(os.path.join(s, 'results.json')):
         return ''
@@ -980,9 +1019,6 @@ def computers(src, out):
     shutil.copytree(s, base, dirs_exist_ok=True)
     e = html.escape
     doc = json.load(open(os.path.join(base, 'results.json')))
-    meta = json.load(open(os.path.join(base, 'source.json'))) if os.path.isfile(os.path.join(base, 'source.json')) else {}
-    repo, ref = meta.get('repo') or GLITCH_REPO, meta.get('sha') or 'main'
-    tree, blob = f'{SERVER}/{repo}/tree/{ref}', f'{SERVER}/{repo}/blob/{ref}'
     scen = doc.get('scenarios', {})
     boards_of = lambda x: [x["machine"]] + list(x.get("also") or [])     # the boards that have a scenario's circuit
     machines = doc.get('machines') or [{'name': m, 'schematics': []}
@@ -1026,8 +1062,7 @@ def computers(src, out):
             val = lambda v: f'{v:.2f}' if isinstance(v, float) else e(str(v))
             rows.append(f'<tr><td>{e(f)}</td>' + ''.join(f'<td data-gc="{c}">{val(x["corners"][c].get("figures", {}).get(f, "-"))}</td>'
                                                           for c in have) + '</tr>')
-        more = ' · '.join(([f'<a href="glitch/{n}.svg">the three corners side by side</a>'] if there(f'{n}.svg') else [])
-                          + [f'<a href="{blob}/docs/glitch/README.md#{n}">the long reading</a>'])
+        more = f'<a href="glitch/{n}.svg">The three corners side by side</a>.' if there(f'{n}.svg') else ''
         return f"""<details class="gl-num"><summary>Numbers and sources</summary>
 <p class="src">{e(x.get('source', ''))}. {more}</p>
 <div class="scroll"><table><thead><tr><th>{e(x['title'])}</th>{head}</tr></thead>
@@ -1076,18 +1111,13 @@ def computers(src, out):
 {chr(10).join(bodies)}</div></div>""")
 
     n_boards = sum(1 for m in machines if m['name'] != 'chip' and any(m["name"] in boards_of(x) for x in scen.values()))
-    branch = meta.get('ref') or 'main'
-    at = f'<a href="{SERVER}/{repo}/commit/{ref}">{e(repo.split("/")[-1])} @ {ref[:7]}</a>' \
-         + (f', branch {e(branch)}' if branch != 'main' else '') if meta.get('sha') else \
-         f'<a href="{SERVER}/{repo}">{e(repo.split("/")[-1])}</a>'
     pal = doc.get('palette') or {}
     series = ''.join(f'--s{i + 1}:{c};' for i, c in enumerate(pal.get('light', [])))
     dark = ''.join(f'--s{i + 1}:{c};' for i, c in enumerate(pal.get('dark', [])))
     return f"""<h2 id="boards">On the boards of 8-bit computers</h2>
 <p class="muted">Can a pad switch twice in one clock? A CMOS pad is faster and stronger than the NMOS Z80's pins
-that these boards were built around. The GF180 chip sent to wafer.space Run 3 ({at}) on circuits read from the
-schematics of {n_boards} computers, its pads at transistor level in ngspice {e(str(doc.get('simulator', '')))} at
-three corners (<a href="{tree}/glitch">glitch/</a>, <a href="{blob}/docs/glitch/README.md">every figure</a>).
+that these boards were built around. The GF180 chip's pads at transistor level in ngspice
+{e(str(doc.get('simulator', '')))}, at three corners, on circuits read from the schematics of {n_boards} computers.
 Green: every watched node switches as often as it should. A number: the circuits where one switches more often.</p>
 <style>{css}
 .gl{{{series}}}
@@ -1249,7 +1279,7 @@ h4 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 2px 0 6px; 
 .swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
 .figs { display: grid; gap: 12px; margin: 8px 0 18px; align-items: start; }
 .figs.two { grid-template-columns: repeat(2, 1fr); }
-.figs figure { background: #fff; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.figs figure { background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .figs .wide { grid-column: 1 / -1; }
 .figs figcaption { position: static; display: block; border-radius: 0; padding: 5px 10px; font-size: 13px;
   color: var(--muted); background: var(--card); border-top: 1px solid var(--line); }
@@ -1293,8 +1323,6 @@ tr.sel > td, th.sel, td.sel { background: color-mix(in srgb, var(--link) 10%, va
   border-radius: 999px; background: var(--card); color: var(--fg); cursor: pointer; }
 .tabsw button[aria-selected="true"] { background: var(--link); border-color: var(--link); color: var(--bg); }
 .tabsw button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
-.tabsw .cv { margin-left: 7px; font-size: 12px; opacity: .8; }
-.tabsw.cases button:not([aria-selected="true"]) .cv { display: none; }
 .tabset > .tabpane > .figs, .figs.tabover { margin: 0; }
 .tabpane > p.muted { margin: 0 0 8px; font-size: 14px; }
 /* a pane of figures of unlike heights: two columns, each filled */
@@ -1333,7 +1361,7 @@ tr.sel > td, th.sel, td.sel { background: color-mix(in srgb, var(--link) 10%, va
 .gl-body { display: grid; grid-template-columns: minmax(0, 47fr) minmax(0, 56fr); gap: 8px 20px; align-items: start; }
 @media (max-width: 860px) { .gl-body { grid-template-columns: minmax(0, 1fr); } }
 .gl-circ svg { display: block; width: 100%; height: auto; }
-.gl-static img { display: block; max-width: 100%; height: auto; background: #fff; border-radius: 6px; }
+.gl-static img { display: block; max-width: 100%; height: auto; background: var(--card); border-radius: 6px; }
 .gl-ctl { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
 .seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .seg button { font: inherit; font-size: 13px; padding: 3px 10px; border: 0; background: none; color: var(--fg);
@@ -1564,11 +1592,29 @@ GLITCH_JS = r'''<script>
     });
     keys(p.cg, 'data-c', setCorner);
     ctl.appendChild(p.cg);
-    if (views(p).length > 1) {
-      p.vg = el('div', {'class': 'seg', role: 'radiogroup', 'aria-label': 'Case simulated'});
-      views(p).forEach(function (v) { p.vg.appendChild(el('button', {type: 'button', role: 'radio', 'data-v': v.label}, v.label)); });
-      keys(p.vg, 'data-v', function (label) { p.view = label; p.zoom = null; p.hover = null; legend(p); draw(p); });
-      ctl.appendChild(p.vg);
+    // The cases: one group of buttons, or, when their labels are every combination of a few choices
+    // ("this chip, 2 pF", "NMOS Z80, 2 pF", ...), a group a choice, picked independently.
+    var vs = views(p), parts = vs.map(function (v) { return v.label.split(', '); }), dims = [];
+    var n = parts.length ? parts[0].length : 0, full = n > 1 && parts.every(function (q) { return q.length === n; });
+    for (var k = 0; full && k < n; k++) {
+      dims.push([]);
+      parts.forEach(function (q) { if (dims[k].indexOf(q[k]) < 0) dims[k].push(q[k]); });
+    }
+    full = full && dims.reduce(function (a, o) { return a * o.length; }, 1) === vs.length;
+    p.vgs = [];
+    if (vs.length > 1) {
+      (full ? dims : [vs.map(function (v) { return v.label; })]).forEach(function (opts, k) {
+        var g = el('div', {'class': 'seg', role: 'radiogroup', 'aria-label': full ? 'Case: ' + opts.join(' or ') : 'Case simulated'});
+        opts.forEach(function (o) { g.appendChild(el('button', {type: 'button', role: 'radio', 'data-v': o}, o)); });
+        g.glDim = full ? k : -1;
+        keys(g, 'data-v', function (o) {
+          var cur = view(p).label.split(', ');
+          if (full) { cur[k] = o; p.view = cur.join(', '); } else p.view = o;
+          p.zoom = null; p.hover = null; legend(p); draw(p);
+        });
+        p.vgs.push(g);
+        ctl.appendChild(g);
+      });
     }
     p.reset = el('button', {type: 'button', 'class': 'gl-reset', hidden: ''}, 'Reset zoom');
     p.reset.addEventListener('click', function () { p.zoom = null; draw(p); });
@@ -1608,7 +1654,7 @@ GLITCH_JS = r'''<script>
     p.w = W;
     p.dirty = false;
     radios(p.cg, 'data-c', corner);
-    if (p.vg) radios(p.vg, 'data-v', v.label);
+    p.vgs.forEach(function (g) { radios(g, 'data-v', g.glDim < 0 ? v.label : v.label.split(', ')[g.glDim]); });
     p.reset.hidden = !p.zoom;
     v.traces.forEach(function (tr) { tmax = Math.max(tmax, tr.t[tr.t.length - 1]); });
     var x0 = p.zoom ? p.zoom[0] : 0, x1 = p.zoom ? p.zoom[1] : tmax, y0 = p.y[0], y1 = p.y[1];
@@ -1923,6 +1969,7 @@ as artifacts on the <a href="{SERVER}/{REPO}/actions/workflows/targets.yml">Acti
 </html>
 """
     open(os.path.join(out, 'index.html'), 'w').write(page)
+    theme_svgs(out)
     print(f'{out}/index.html: {len(pdks)} layouts, {len(boards)} boards')
 
 

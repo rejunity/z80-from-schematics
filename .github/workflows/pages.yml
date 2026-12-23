@@ -81,15 +81,15 @@ jobs:
           done
           echo "no cfast-bench artifact on main" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: The pads on the boards of 8-bit computers, if the tapeout chip's repository has them
+      - name: The pads on the boards of 8-bit computers, if the test-set's repository has them
         env:
           GLITCH_REPO: rejunity/ws3-z80-open-silicon-gf180mcu
           GLITCH_REFS: main pad-glitch      # the first of these branches that has docs/glitch
         run: |
-          # docs/glitch/ of the wafer.space Run 3 chip: results.json and, for each
-          # scenario, its circuit drawn, its waveforms as numbers and as a
-          # figure; that repository's glitch.yml checks them on every push. Public, so no token; missing, the site has no such
-          # section.
+          # The pad test-set's docs/glitch/: results.json and, for each scenario,
+          # its circuit drawn, its waveforms as numbers and as a figure; that
+          # repository's own workflow checks them on every push. Public, so no
+          # token; missing, the site has no such section.
           for ref in $GLITCH_REFS; do
             rm -rf dl/glitch-repo
             if git clone -q --depth 1 --filter=blob:none --sparse --branch "$ref" "https://github.com/$GLITCH_REPO" dl/glitch-repo \
@@ -98,7 +98,6 @@ jobs:
               sha=$(git -C dl/glitch-repo rev-parse HEAD)
               mkdir -p dist/glitch
               cp dl/glitch-repo/docs/glitch/*.json dl/glitch-repo/docs/glitch/*.svg dist/glitch/
-              printf '{"repo": "%s", "ref": "%s", "sha": "%s"}\n' "$GLITCH_REPO" "$ref" "$sha" > dist/glitch/source.json
               echo "glitch results from $GLITCH_REPO $ref @ ${sha:0:7}" | tee -a "$GITHUB_STEP_SUMMARY"
               break
             fi
