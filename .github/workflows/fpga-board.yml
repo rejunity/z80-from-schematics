@@ -64,8 +64,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends verilator iverilog
 
+      # yosys 0.72 stops in its FSM pass on this core (an assert in
+      # kernel/consteval.h on a flip-flop with an asynchronous reset in the
+      # cone of a state register; fixed after the release by YosysHQ/yosys
+      # #6671), and the boards' Makefiles ask pip for the latest: pip is
+      # told to pass that one release over. Take this out when 0.73 is out.
       - name: Toolchain (YoWASP, pip into fpga/${{ inputs.board }}/.venv)
-        run: make -C fpga/$BOARD venv
+        run: |
+          echo 'yowasp-yosys!=0.72.*' > "$RUNNER_TEMP/pip-constraints.txt"
+          PIP_CONSTRAINT="$RUNNER_TEMP/pip-constraints.txt" make -C fpga/$BOARD venv
+          fpga/$BOARD/.venv/bin/pip list 2>/dev/null | grep -i yowasp || true
 
       - name: Bitstreams and simulations (make ci)
         run: make -C fpga/$BOARD ci
