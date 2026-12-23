@@ -1545,6 +1545,36 @@ GLITCH_JS = r'''<script>
     return vs[0];
   }
 
+  // A button's marker says what choosing it shows: a corner's, the case now shown at that corner; a case's,
+  // that case at the corner now shown with the other choices as they are. Data without verdicts per case:
+  // the scenario's own on the corners, none on the cases.
+  function verdictOf(p, c, label) {
+    var vs = p.data.corners[c] || [], i;
+    for (i = 0; i < vs.length; i++) if (vs[i].label === label) return vs[i].verdict || null;
+    return null;
+  }
+  function mark(b, name, v) {
+    var d = b.querySelector('.dot');
+    d.className = 'dot ' + (v || 'clean');
+    d.hidden = !v;
+    b.title = name + (v ? ': ' + (WORD[v] || v) : '');
+  }
+  function marks(p) {
+    var now = view(p).label;
+    p.cg.querySelectorAll('button').forEach(function (b) {
+      var c = b.getAttribute('data-c'), k;
+      for (k = 0; k < CORNERS.length; k++) if (CORNERS[k][0] === c) break;
+      mark(b, CORNERS[k][2], verdictOf(p, c, now) || p.verdicts[c] || 'clean');
+    });
+    p.vgs.forEach(function (g) {
+      g.querySelectorAll('button').forEach(function (b) {
+        var o = b.getAttribute('data-v'), parts = now.split(', ');
+        if (g.glDim >= 0) parts[g.glDim] = o;
+        var label = g.glDim < 0 ? o : parts.join(', ');
+        mark(b, label, verdictOf(p, corner, label));
+      });
+    });
+  }
   function radios(group, attr, value) {
     group.querySelectorAll('button').forEach(function (b) {
       var on = b.getAttribute(attr) === value;
@@ -1584,9 +1614,8 @@ GLITCH_JS = r'''<script>
     p.cg = el('div', {'class': 'seg', role: 'radiogroup', 'aria-label': 'Process corner'});
     CORNERS.forEach(function (c) {
       if (!d.corners[c[0]]) return;
-      var v = p.verdicts[c[0]] || 'clean';
-      var b = el('button', {type: 'button', role: 'radio', 'data-c': c[0], title: c[2] + ': ' + (WORD[v] || v)});
-      b.appendChild(el('i', {'class': 'dot ' + v}));
+      var b = el('button', {type: 'button', role: 'radio', 'data-c': c[0]});
+      b.appendChild(el('i', {'class': 'dot'}));
       b.appendChild(document.createTextNode(c[1]));
       p.cg.appendChild(b);
     });
@@ -1605,7 +1634,12 @@ GLITCH_JS = r'''<script>
     if (vs.length > 1) {
       (full ? dims : [vs.map(function (v) { return v.label; })]).forEach(function (opts, k) {
         var g = el('div', {'class': 'seg', role: 'radiogroup', 'aria-label': full ? 'Case: ' + opts.join(' or ') : 'Case simulated'});
-        opts.forEach(function (o) { g.appendChild(el('button', {type: 'button', role: 'radio', 'data-v': o}, o)); });
+        opts.forEach(function (o) {
+          var b = el('button', {type: 'button', role: 'radio', 'data-v': o});
+          b.appendChild(el('i', {'class': 'dot', hidden: ''}));
+          b.appendChild(document.createTextNode(o));
+          g.appendChild(b);
+        });
         g.glDim = full ? k : -1;
         keys(g, 'data-v', function (o) {
           var cur = view(p).label.split(', ');
@@ -1655,6 +1689,7 @@ GLITCH_JS = r'''<script>
     p.dirty = false;
     radios(p.cg, 'data-c', corner);
     p.vgs.forEach(function (g) { radios(g, 'data-v', g.glDim < 0 ? v.label : v.label.split(', ')[g.glDim]); });
+    marks(p);
     p.reset.hidden = !p.zoom;
     v.traces.forEach(function (tr) { tmax = Math.max(tmax, tr.t[tr.t.length - 1]); });
     var x0 = p.zoom ? p.zoom[0] : 0, x1 = p.zoom ? p.zoom[1] : tmax, y0 = p.y[0], y1 = p.y[1];
