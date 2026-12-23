@@ -984,8 +984,9 @@ def computers(src, out):
     repo, ref = meta.get('repo') or GLITCH_REPO, meta.get('sha') or 'main'
     tree, blob = f'{SERVER}/{repo}/tree/{ref}', f'{SERVER}/{repo}/blob/{ref}'
     scen = doc.get('scenarios', {})
+    boards_of = lambda x: [x["machine"]] + list(x.get("also") or [])     # the boards that have a scenario's circuit
     machines = doc.get('machines') or [{'name': m, 'schematics': []}
-                                       for m in dict.fromkeys(x['machine'] for x in scen.values())]
+                                       for m in dict.fromkeys(m for x in scen.values() for m in boards_of(x))]
     machines = [m for m in machines if m['name'] != 'chip'] + [m for m in machines if m['name'] == 'chip']
     there = lambda f: os.path.isfile(os.path.join(base, f))
     corners = [c for c, *_ in SWITCH_CORNERS]
@@ -1034,7 +1035,7 @@ def computers(src, out):
 
     css, tabs, panes, first = '', [], [], None
     for m in machines:
-        mine = [(n, x) for n, x in scen.items() if x['machine'] == m['name']]
+        mine = [(n, x) for n, x in scen.items() if m["name"] in boards_of(x)]
         if not mine:
             continue
         chip = m['name'] == 'chip'
@@ -1068,12 +1069,13 @@ def computers(src, out):
         links = ' · '.join(f'<a href="{e(url)}">{e(lab)}</a>' for lab, url in m.get('schematics', []))
         head = ('<span class="src">No board: its own pads, timed by OpenSTA on the final netlist.</span>' if chip else
                 f'<span class="src">Read from: {links}</span>' if links else '')
+        note = f'<p class="gl-note src">{e(m["note"])}</p>' if m.get('note') else ''
         bar = tabbar(sub, f'{label}: circuits', on, 'gl-sub') if len(sub) > 1 else ''
         panes.append(f"""<div class="tabpane gl-pane" data-tab="{mid}"{'' if mid == first else ' hidden'}>
-<div class="tabset gl-set">{bar}<p class="gl-from">{head}</p>
+<div class="tabset gl-set">{bar}<p class="gl-from">{head}</p>{note}
 {chr(10).join(bodies)}</div></div>""")
 
-    n_boards = sum(1 for m in machines if m['name'] != 'chip' and any(x['machine'] == m['name'] for x in scen.values()))
+    n_boards = sum(1 for m in machines if m['name'] != 'chip' and any(m["name"] in boards_of(x) for x in scen.values()))
     branch = meta.get('ref') or 'main'
     at = f'<a href="{SERVER}/{repo}/commit/{ref}">{e(repo.split("/")[-1])} @ {ref[:7]}</a>' \
          + (f', branch {e(branch)}' if branch != 'main' else '') if meta.get('sha') else \
@@ -1320,6 +1322,7 @@ tr.sel > td, th.sel, td.sel { background: color-mix(in srgb, var(--link) 10%, va
 .gl-set { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
 .gl-set > .tabpane { flex: 0 0 100%; min-width: 0; }
 .gl-from { margin: 4px 0 4px auto; }
+.gl-set > .gl-note { flex: 0 0 100%; margin: 0 0 2px; }
 .gl-sub { padding: 6px 0 4px; }
 .gl-sub button { font-size: 13px; padding: 3px 10px; }
 .gl-sub em { font-style: normal; color: var(--muted); }
