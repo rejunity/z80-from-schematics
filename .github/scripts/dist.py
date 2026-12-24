@@ -18,7 +18,7 @@
                                and over <in>/spice/: the pads and the NMI
                                catcher at transistor level (spice/pads/,
                                spice/nmi/; targets.yml)
-                               and over <in>/glitch/: the tapeout chip's
+                               and over <in>/circuits/: the tapeout chip's
                                pads on the boards of 8-bit computers
                                (pages.yml takes it from that chip's
                                repository)
@@ -1007,15 +1007,15 @@ RANK = {'clean': 0, 'runt': 1, 'double': 2}
 
 
 def computers(src, out):
-    """The site's section on the boards of 8-bit computers, over <src>/glitch/ (copied to <out>/glitch/), as
-    the pad test-set's run.py wrote its docs/glitch/ (pages.yml fetches it): results.json, and for each
+    """The site's section on the boards of 8-bit computers, over <src>/circuits/ (copied to <out>/circuits/), as
+    the pad test-set's run.py wrote its docs/circuits/ (pages.yml fetches it): results.json, and for each
     scenario its circuit drawn (<name>.circuit.svg, set into the page), its waveforms as numbers
-    (<name>.json, which GLITCH_JS fetches and plots) and as a figure (<name>.svg). One pane: a tab a
+    (<name>.json, which CIRCUITS_JS fetches and plots) and as a figure (<name>.svg). One pane: a tab a
     computer, in it a tab a circuit."""
-    s = os.path.join(src, 'glitch')
+    s = os.path.join(src, 'circuits')
     if not os.path.isfile(os.path.join(s, 'results.json')):
         return ''
-    base = os.path.join(out, 'glitch')
+    base = os.path.join(out, 'circuits')
     shutil.copytree(s, base, dirs_exist_ok=True)
     e = html.escape
     doc = json.load(open(os.path.join(base, 'results.json')))
@@ -1062,7 +1062,7 @@ def computers(src, out):
             val = lambda v: f'{v:.2f}' if isinstance(v, float) else e(str(v))
             rows.append(f'<tr><td>{e(f)}</td>' + ''.join(f'<td data-gc="{c}">{val(x["corners"][c].get("figures", {}).get(f, "-"))}</td>'
                                                           for c in have) + '</tr>')
-        more = f'<a href="glitch/{n}.svg">The three corners side by side</a>.' if there(f'{n}.svg') else ''
+        more = f'<a href="circuits/{n}.svg">The three corners side by side</a>.' if there(f'{n}.svg') else ''
         return f"""<details class="gl-num"><summary>Numbers and sources</summary>
 <p class="src">{e(x.get('source', ''))}. {more}</p>
 <div class="scroll"><table><thead><tr><th>{e(x['title'])}</th>{head}</tr></thead>
@@ -1091,9 +1091,9 @@ def computers(src, out):
             css = css or style
             title = x.get('tab') or x['title']
             sub.append((n, f'<i class="dot {v}"></i>{e(title)}', f'title="{e(x["title"])}"'))
-            plot = (f'<div class="gl-plot" data-name="{n}" data-src="glitch/{n}.json" data-verdicts="{e(json.dumps(vs))}">'
+            plot = (f'<div class="gl-plot" data-name="{n}" data-src="circuits/{n}.json" data-verdicts="{e(json.dumps(vs))}">'
                     if there(f'{n}.json') else '<div class="gl-plot">')
-            plot += (f'<a class="gl-static" href="glitch/{n}.svg"><img src="glitch/{n}.svg"{img_wh(os.path.join(base, n + ".svg"))} '
+            plot += (f'<a class="gl-static" href="circuits/{n}.svg"><img src="circuits/{n}.svg"{img_wh(os.path.join(base, n + ".svg"))} '
                      f'alt="{e(x["title"])}: waveforms" loading="lazy"></a>' if there(f'{n}.svg') else '') + '</div>'
             bodies.append(f"""<div class="tabpane gl-sc" data-tab="{n}"{'' if n == on else ' hidden'}>
 <p class="gl-q"><span class="vd {v}">{VERDICT.get(v, v)}</span> <strong>{e(x.get('ask') or x['title'])}</strong>
@@ -1332,7 +1332,7 @@ tr.sel > td, th.sel, td.sel { background: color-mix(in srgb, var(--link) 10%, va
 .over .zone { position: absolute; top: 0; bottom: 0; border: 0; padding: 0; background: transparent; cursor: pointer; }
 .over .zone.on { background: color-mix(in srgb, var(--link) 11%, transparent); box-shadow: inset 0 3px 0 var(--link); }
 .over .zone:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
-/* the boards section (computers, GLITCH_JS): a tab a computer, green or with its count of issues; in its
+/* the boards section (computers, CIRCUITS_JS): a tab a computer, green or with its count of issues; in its
    pane a tab a circuit, the circuit drawn and one plot with its corner and case */
 .gl { --good: #0aac23; --goodink: #06791a; --bad: #c62f2f; --warn: #fbb315; margin: 0 0 18px; }
 @media (prefers-color-scheme: dark) { .gl { --goodink: #4fd465; } }
@@ -1508,7 +1508,7 @@ TABS_JS = r'''<script>
 # chosen above it; the legend turns traces off; the pointer (or the arrow keys) reads every trace at one
 # time; a drag along the plot zooms into that time, a double click or Reset goes back. The corner is
 # one for the whole section.
-GLITCH_JS = r'''<script>
+CIRCUITS_JS = r'''<script>
 (function () {
   var root = document.getElementById('gl');
   if (!root || !window.fetch) return;
@@ -2048,7 +2048,7 @@ or <a href="{SERVER}/{REPO}/blob/main/.github/workflows/transistor.yml">transist
 as artifacts on the <a href="{SERVER}/{REPO}/actions/workflows/targets.yml">Actions</a> tab for 14 days.</footer>
 </main>
 {TABS_JS}
-{GLITCH_JS if on_boards else ''}
+{CIRCUITS_JS if on_boards else ''}
 {NAV_JS}
 </body>
 </html>
