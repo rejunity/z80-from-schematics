@@ -1028,7 +1028,13 @@ def computers(src, out):
     corners = [c for c, *_ in SWITCH_CORNERS]
 
     def verdicts(x):
-        return {c: x['corners'][c]['verdict'] for c in corners if x['corners'].get(c, {}).get('verdict')}
+        """a circuit's verdict at each corner: the worse of its two runs, as drawn and with parasitics"""
+        out = {}
+        for c in corners:
+            r = x['corners'].get(c, {})
+            if r.get('verdict'):
+                out[c] = max(r['verdict'], r.get('wired', {}).get('verdict', 'clean'), key=RANK.get)
+        return out
 
     def worst(x):
         return max(verdicts(x).values(), key=RANK.get, default='clean')
@@ -1109,6 +1115,9 @@ def computers(src, out):
 <div class="tabset gl-set">{bar}<p class="gl-from">{head}</p>{note}
 {chr(10).join(bodies)}</div></div>""")
 
+    wired_note = ('Each circuit is run as drawn and again with the estimated inductance of the chip\'s leads and the board\'s '
+                  'tracks: "ideal wiring" and "with parasitics" under each plot.'
+                  if any('wired' in r for x in scen.values() for r in x['corners'].values()) else '')
     n_boards = sum(1 for m in machines if m['name'] != 'chip' and any(m["name"] in boards_of(x) for x in scen.values()))
     pal = doc.get('palette') or {}
     series = ''.join(f'--s{i + 1}:{c};' for i, c in enumerate(pal.get('light', [])))
@@ -1117,6 +1126,7 @@ def computers(src, out):
 <p class="muted">Can a pad switch twice in one clock? A CMOS pad is faster and stronger than the NMOS Z80's pins
 that these boards were built around. The GF180 chip's pads at transistor level in ngspice
 {e(str(doc.get('simulator', '')))}, at three corners, on circuits read from the schematics of {n_boards} computers.
+{wired_note}
 Green: every watched node switches as often as it should. A number: the circuits where one switches more often.</p>
 <style>{css}
 .gl{{{series}}}
