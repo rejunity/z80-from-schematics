@@ -1075,7 +1075,7 @@ def computers(src, out):
             continue
         chip = m['name'] == 'chip'
         mid = slug(m['name'])
-        issues = [n for n, x in mine if worst(x) != 'clean' and not x.get('whatif')]
+        issues = [n for n, x in mine if worst(x) != 'clean']
         label = 'The chip alone' if chip else m['name']
         if issues:
             tabs.append((mid, f'{e(label)}<span class="n">{len(issues)}</span>',
@@ -1090,8 +1090,7 @@ def computers(src, out):
             svg, style = drawing(n)
             css = css or style
             title = x.get('tab') or x['title']
-            what = '<em>what if:</em> ' if x.get('whatif') else ''
-            sub.append((n, f'<i class="dot {v}"></i>{what}{e(title)}', f'title="{e(x["title"])}"'))
+            sub.append((n, f'<i class="dot {v}"></i>{e(title)}', f'title="{e(x["title"])}"'))
             plot = (f'<div class="gl-plot" data-name="{n}" data-src="glitch/{n}.json" data-verdicts="{e(json.dumps(vs))}">'
                     if there(f'{n}.json') else '<div class="gl-plot">')
             plot += (f'<a class="gl-static" href="glitch/{n}.svg"><img src="glitch/{n}.svg"{img_wh(os.path.join(base, n + ".svg"))} '
@@ -1367,7 +1366,11 @@ tr.sel > td, th.sel, td.sel { background: color-mix(in srgb, var(--link) 10%, va
 .seg button { font: inherit; font-size: 13px; padding: 3px 10px; border: 0; background: none; color: var(--fg);
   cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .seg button + button { border-left: 1px solid var(--line); }
-.seg button[aria-checked="true"] { background: var(--fg); color: var(--card); }
+.seg button[aria-checked="true"], .seg button[aria-pressed="true"] { background: var(--fg); color: var(--card); }
+.seg button:disabled { opacity: .4; cursor: default; }
+.seg .lead { font-size: 12.5px; color: var(--muted); padding: 3px 2px 3px 10px; align-self: center; }
+.gl-circ [data-fix] { opacity: .3; transition: opacity .15s; }
+.gl-circ [data-fix].on { opacity: 1; }
 .seg button:focus-visible, .gl-legend button:focus-visible, .gl-reset:focus-visible, .gl-svg:focus-visible {
   outline: 2px solid var(--link); outline-offset: -2px; }
 .gl-reset { font: inherit; font-size: 13px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 8px;
@@ -1545,6 +1548,18 @@ GLITCH_JS = r'''<script>
     return vs[0];
   }
 
+  // The label of the case reached from the one on show by taking `o` for choice k, or, for the first choice,
+  // by flipping the fix `flip` (or, with on, by having it on). A base without the fixes now on drops them.
+  function swap(p, k, o, flip, on) {
+    var parts = view(p).label.split(', '), first = parts[0].split(' + '), base = first[0], fx = first.slice(1);
+    if (flip) {
+      if (fx.indexOf(flip) < 0) fx.push(flip); else if (!on) fx.splice(fx.indexOf(flip), 1);
+    } else if (k === 0) base = o; else parts[k] = o;
+    fx = p.fixes.filter(function (f) { return fx.indexOf(f) >= 0; });
+    parts[0] = [base].concat(fx).join(' + ');
+    if (!p.has[parts.join(', ')] && !flip && k === 0) parts[0] = base;
+    return parts.join(', ');
+  }
   // A button's marker says what choosing it shows: a corner's, the case now shown at that corner; a case's,
   // that case at the corner now shown with the other choices as they are. Data without verdicts per case:
   // the scenario's own on the corners, none on the cases.
@@ -1568,11 +1583,21 @@ GLITCH_JS = r'''<script>
     });
     p.vgs.forEach(function (g) {
       g.querySelectorAll('button').forEach(function (b) {
-        var o = b.getAttribute('data-v'), parts = now.split(', ');
-        if (g.glDim >= 0) parts[g.glDim] = o;
-        var label = g.glDim < 0 ? o : parts.join(', ');
+        var o = b.getAttribute('data-v'), label = g.glDim < 0 ? o : swap(p, g.glDim, o);
         mark(b, label, verdictOf(p, corner, label));
       });
+    });
+    // a fix's switch: the case with it on, the rest as it is; the drawing shows the fixes that are on
+    var fx = now.split(', ')[0].split(' + ').slice(1), sc = p.box.closest('.gl-sc');
+    if (p.tg) p.tg.querySelectorAll('button').forEach(function (b) {
+      var f = b.getAttribute('data-f'), label = swap(p, 0, null, f, true);
+      b.setAttribute('aria-pressed', fx.indexOf(f) >= 0 ? 'true' : 'false');
+      b.disabled = !p.has[label];
+      mark(b, label, p.has[label] ? verdictOf(p, corner, label) : null);
+      if (b.disabled) b.title = f + ': not with ' + now.split(', ')[0].split(' + ')[0];
+    });
+    if (sc) sc.querySelectorAll('.gl-circ [data-fix]').forEach(function (g) {
+      g.classList.toggle('on', fx.indexOf(g.getAttribute('data-fix')) >= 0);
     });
   }
   function radios(group, attr, value) {
@@ -1622,15 +1647,26 @@ GLITCH_JS = r'''<script>
     keys(p.cg, 'data-c', setCorner);
     ctl.appendChild(p.cg);
     // The cases: one group of buttons, or, when their labels are every combination of a few choices
-    // ("this chip, 2 pF", "NMOS Z80, 2 pF", ...), a group a choice, picked independently.
+    // ("this chip, 2 pF", "NMOS Z80, 2 pF", ...), a group a choice, picked independently. A first choice of the
+    // form "this chip + a fix + another" is a base and fixes: the bases a group, the fixes switches beside it,
+    // each on or off by itself (a switch whose combination was not simulated is disabled).
     var vs = views(p), parts = vs.map(function (v) { return v.label.split(', '); }), dims = [];
-    var n = parts.length ? parts[0].length : 0, full = n > 1 && parts.every(function (q) { return q.length === n; });
+    var n = parts.length ? parts[0].length : 0, full = parts.every(function (q) { return q.length === n; });
     for (var k = 0; full && k < n; k++) {
       dims.push([]);
       parts.forEach(function (q) { if (dims[k].indexOf(q[k]) < 0) dims[k].push(q[k]); });
     }
     full = full && dims.reduce(function (a, o) { return a * o.length; }, 1) === vs.length;
+    p.fixes = [];
+    if (full) dims[0].forEach(function (o) { o.split(' + ').slice(1).forEach(function (f) { if (p.fixes.indexOf(f) < 0) p.fixes.push(f); }); });
+    full = full && (n > 1 || p.fixes.length > 0);
+    if (!full) p.fixes = [];
+    if (p.fixes.length) dims[0] = dims[0].filter(function (o) { return o.indexOf(' + ') < 0; });
+    p.has = {};
+    vs.forEach(function (v) { p.has[v.label] = true; });
+    var pick = function (label) { p.view = label; p.zoom = null; p.hover = null; legend(p); draw(p); };
     p.vgs = [];
+    p.tg = null;
     if (vs.length > 1) {
       (full ? dims : [vs.map(function (v) { return v.label; })]).forEach(function (opts, k) {
         var g = el('div', {'class': 'seg', role: 'radiogroup', 'aria-label': full ? 'Case: ' + opts.join(' or ') : 'Case simulated'});
@@ -1641,13 +1677,24 @@ GLITCH_JS = r'''<script>
           g.appendChild(b);
         });
         g.glDim = full ? k : -1;
-        keys(g, 'data-v', function (o) {
-          var cur = view(p).label.split(', ');
-          if (full) { cur[k] = o; p.view = cur.join(', '); } else p.view = o;
-          p.zoom = null; p.hover = null; legend(p); draw(p);
-        });
+        keys(g, 'data-v', function (o) { pick(full ? swap(p, k, o) : o); });
         p.vgs.push(g);
         ctl.appendChild(g);
+        if (k === 0 && p.fixes.length) {
+          p.tg = el('div', {'class': 'seg tog', role: 'group', 'aria-label': 'Fixes to try'});
+          p.tg.appendChild(el('span', {'class': 'lead'}, 'with'));
+          p.fixes.forEach(function (f) {
+            var b = el('button', {type: 'button', 'aria-pressed': 'false', 'data-f': f});
+            b.appendChild(el('i', {'class': 'dot', hidden: ''}));
+            b.appendChild(document.createTextNode(f));
+            b.addEventListener('click', function () {
+              var to = swap(p, 0, null, f);
+              if (p.has[to]) pick(to);
+            });
+            p.tg.appendChild(b);
+          });
+          ctl.appendChild(p.tg);
+        }
       });
     }
     p.reset = el('button', {type: 'button', 'class': 'gl-reset', hidden: ''}, 'Reset zoom');
@@ -1662,7 +1709,8 @@ GLITCH_JS = r'''<script>
     p.wrap.appendChild(p.svg);
     p.wrap.appendChild(p.tip);
     box.appendChild(p.wrap);
-    box.appendChild(el('p', {'class': 'gl-hint'}, 'Dashed: the TTL levels, low under 0.8 V and high over 2.0 V. Drag along the plot to zoom.'));
+    box.appendChild(el('p', {'class': 'gl-hint'}, (p.fixes.length ? '"with": fixes to try, alone or together, each simulated; they are drawn under the circuit. ' : '') +
+      'Dashed: the TTL levels, low under 0.8 V and high over 2.0 V. Drag along the plot to zoom.'));
     p.off = {};
     events(p);
     legend(p);
@@ -1688,7 +1736,9 @@ GLITCH_JS = r'''<script>
     p.w = W;
     p.dirty = false;
     radios(p.cg, 'data-c', corner);
-    p.vgs.forEach(function (g) { radios(g, 'data-v', g.glDim < 0 ? v.label : v.label.split(', ')[g.glDim]); });
+    p.vgs.forEach(function (g) {
+      radios(g, 'data-v', g.glDim < 0 ? v.label : g.glDim === 0 ? v.label.split(', ')[0].split(' + ')[0] : v.label.split(', ')[g.glDim]);
+    });
     marks(p);
     p.reset.hidden = !p.zoom;
     v.traces.forEach(function (tr) { tmax = Math.max(tmax, tr.t[tr.t.length - 1]); });
