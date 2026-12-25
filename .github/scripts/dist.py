@@ -1083,7 +1083,7 @@ def computers(src, out):
             for c in have:
                 y = x['corners'][c]['watch'][i]
                 cells += (f'<td data-gc="{c}">{len(y["switched_at"])}'
-                          + (f' <span class="vd {y["verdict"]}">{VERDICT.get(y["verdict"], y["verdict"])}</span>'
+                          + (f' <span class="vd {y["verdict"]}">{e((x.get("says") or {}).get(y["verdict"]) or VERDICT.get(y["verdict"], y["verdict"]))}</span>'
                              if y['verdict'] != 'clean' else '') + '</td>')
             rows.append(f'<tr><td>{e(w["what"])}: switches, of {w["expect"]} expected</td>{cells}</tr>')
         for f in x['corners'][have[0]].get('figures', {}):
@@ -1119,12 +1119,12 @@ def computers(src, out):
             css = css or style
             title = x.get('tab') or x['title']
             sub.append((n, f'<i class="dot {v}"></i>{e(title)}', f'title="{e(x["title"])}"'))
-            plot = (f'<div class="gl-plot" data-name="{n}" data-src="circuits/{n}.json" data-verdicts="{e(json.dumps(vs))}">'
+            plot = (f'<div class="gl-plot" data-name="{n}" data-src="circuits/{n}.json" data-verdicts="{e(json.dumps(vs))}" data-says="{e(json.dumps(x.get("says") or {}))}">'
                     if there(f'{n}.json') else '<div class="gl-plot">')
             plot += (f'<a class="gl-static" href="circuits/{n}.svg"><img src="circuits/{n}.svg"{img_wh(os.path.join(base, n + ".svg"))} '
                      f'alt="{e(x["title"])}: waveforms" loading="lazy"></a>' if there(f'{n}.svg') else '') + '</div>'
             bodies.append(f"""<div class="tabpane gl-sc" data-tab="{n}"{'' if n == on else ' hidden'}>
-<p class="gl-q"><span class="vd {v}">{VERDICT.get(v, v)}</span> <strong>{e(x.get('ask') or x['title'])}</strong>
+<p class="gl-q"><span class="vd {v}">{e((x.get('says') or {}).get(v) or VERDICT.get(v, v))}</span> <strong>{e(x.get('ask') or x['title'])}</strong>
 {e(x.get('answer') or x.get('found', ''))}</p>
 <div class="gl-body">{f'<div class="gl-circ">{svg}</div>' if svg else ''}{plot}</div>
 {numbers(n, x)}</div>""")
@@ -1420,6 +1420,8 @@ tr.sel > td, th.sel, td.sel { background: color-mix(in srgb, var(--link) 10%, va
 .gl-grid { stroke: var(--line); }
 .gl-ref { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; }
 .gl-band { fill: var(--muted); opacity: .07; }
+.gl-mark { fill: var(--bad); opacity: .2; }
+.gl-mark.runt { fill: var(--warn); opacity: .24; }
 .gl-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .gl-hair { stroke: var(--muted); }
 .gl-pt { stroke: var(--card); stroke-width: 2; }
@@ -1429,6 +1431,8 @@ tr.sel > td, th.sel, td.sel { background: color-mix(in srgb, var(--link) 10%, va
 .gl-tip .h, .gl-tip span { color: var(--muted); }
 .gl-tip .r { display: flex; align-items: center; gap: 6px; }
 .gl-tip b { font-variant-numeric: tabular-nums; }
+.gl-why { margin: 2px 0 0; font-size: 13px; }
+.gl-why .dot { margin-right: 2px; }
 .gl-hint { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
 .gl-num { margin: 8px 0 0; }
 .gl-num table { font-size: 13px; }
@@ -1547,7 +1551,9 @@ TABS_JS = r'''<script>
 # shown and draws one plot of them -- the corner and, where a scenario was run several ways, the case
 # chosen above it; the legend turns traces off; the pointer (or the arrow keys) reads every trace at one
 # time; a drag along the plot zooms into that time, a double click or Reset goes back. The corner is
-# one for the whole section.
+# one for the whole section. Where the case on show is not clean, the stretch of time in which it goes
+# wrong (the case's "marks") is shaded in its verdict's colour, and a line under the plot says what is
+# wrong there.
 CIRCUITS_JS = r'''<script>
 (function () {
   var root = document.getElementById('gl');
@@ -1581,6 +1587,40 @@ CIRCUITS_JS = r'''<script>
   }
   function fmt(x) { return (Math.round(x * 10) / 10).toString(); }
 
+  // Where the case on show goes wrong: its marks [from, to, signal, what is wrong] as spans of pixels [from, to, [marks]],
+  // each widened until it can be seen (a single edge is a moment in the data) and joined with one it touches.
+  function spans(p, v) {
+    var g = p.geo, out = [];
+    (v.marks || []).forEach(function (k) {
+      if (k[1] < g.x0 || k[0] > g.x1) return;
+      var a = g.X(Math.max(k[0], g.x0)) - 3, b = g.X(Math.min(k[1], g.x1)) + 3, mid = (a + b) / 2, last = out[out.length - 1];
+      if (b - a < 14) { a = mid - 7; b = mid + 7; }
+      a = Math.max(g.m.l, a);
+      b = Math.min(g.m.l + g.pw, b);
+      if (last && a <= last[1] + 2) { last[1] = Math.max(last[1], b); last[2].push(k); } else out.push([a, b, [k]]);
+    });
+    return out;
+  }
+
+  // Under the plot: what the shading is, a signal and what is wrong with it there, each once.
+  function why(p, v) {
+    var seen = [], n = 0;
+    p.why.textContent = '';
+    (v.marks || []).forEach(function (k) {
+      var key = k[2] + '\n' + k[3];
+      if (!k[3] || seen.indexOf(key) >= 0) return;
+      seen.push(key);
+      if (n++ === 0) {
+        p.why.appendChild(el('i', {'class': 'dot ' + v.verdict}));
+        p.why.appendChild(document.createTextNode(' Shaded: '));
+      } else p.why.appendChild(document.createTextNode('; '));
+      if (k[2]) p.why.appendChild(el('b', null, k[2]));
+      p.why.appendChild(document.createTextNode((k[2] ? ': ' : '') + k[3]));
+    });
+    if (n) p.why.appendChild(document.createTextNode('.'));
+    p.why.hidden = !n;
+  }
+
   function views(p) { return p.data.corners[corner] || p.data.corners.tt || []; }
   function view(p) {
     var vs = views(p), i;
@@ -1608,23 +1648,24 @@ CIRCUITS_JS = r'''<script>
     for (i = 0; i < vs.length; i++) if (vs[i].label === label) return vs[i].verdict || null;
     return null;
   }
-  function mark(b, name, v) {
+  function word(p, v) { return (p.says || {})[v] || WORD[v] || v; }
+  function mark(p, b, name, v) {
     var d = b.querySelector('.dot');
     d.className = 'dot ' + (v || 'clean');
     d.hidden = !v;
-    b.title = name + (v ? ': ' + (WORD[v] || v) : '');
+    b.title = name + (v ? ': ' + word(p, v) : '');
   }
   function marks(p) {
     var now = view(p).label;
     p.cg.querySelectorAll('button').forEach(function (b) {
       var c = b.getAttribute('data-c'), k;
       for (k = 0; k < CORNERS.length; k++) if (CORNERS[k][0] === c) break;
-      mark(b, CORNERS[k][2], verdictOf(p, c, now) || p.verdicts[c] || 'clean');
+      mark(p, b, CORNERS[k][2], verdictOf(p, c, now) || p.verdicts[c] || 'clean');
     });
     p.vgs.forEach(function (g) {
       g.querySelectorAll('button').forEach(function (b) {
         var o = b.getAttribute('data-v'), label = g.glDim < 0 ? o : swap(p, g.glDim, o);
-        mark(b, label, verdictOf(p, corner, label));
+        mark(p, b, label, verdictOf(p, corner, label));
       });
     });
     // a fix's switch: the case with it on, the rest as it is; the drawing shows the fixes that are on
@@ -1633,7 +1674,7 @@ CIRCUITS_JS = r'''<script>
       var f = b.getAttribute('data-f'), label = swap(p, 0, null, f, true);
       b.setAttribute('aria-pressed', fx.indexOf(f) >= 0 ? 'true' : 'false');
       b.disabled = !p.has[label];
-      mark(b, label, p.has[label] ? verdictOf(p, corner, label) : null);
+      mark(p, b, label, p.has[label] ? verdictOf(p, corner, label) : null);
       if (b.disabled) b.title = f + ': not with ' + now.split(', ')[0].split(' + ')[0];
     });
     if (sc) sc.querySelectorAll('.gl-circ [data-fix]').forEach(function (g) {
@@ -1749,6 +1790,8 @@ CIRCUITS_JS = r'''<script>
     p.wrap.appendChild(p.svg);
     p.wrap.appendChild(p.tip);
     box.appendChild(p.wrap);
+    p.why = el('p', {'class': 'gl-why', hidden: ''});
+    box.appendChild(p.why);
     box.appendChild(el('p', {'class': 'gl-hint'}, (p.fixes.length ? '"with": fixes to try, alone or together, each simulated; they are drawn under the circuit. ' : '') +
       'Dashed: the TTL levels, low under 0.8 V and high over 2.0 V. Drag along the plot to zoom.'));
     p.off = {};
@@ -1789,11 +1832,19 @@ CIRCUITS_JS = r'''<script>
     svg.textContent = '';
     svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     svg.setAttribute('height', H);
-    svg.setAttribute('aria-label', p.title + ': ' + v.label + ', ' + corner + ' corner. Waveforms over ' + fmt(x1 - x0) + ' ns.');
+    p.spans = spans(p, v);
+    why(p, v);
+    svg.setAttribute('aria-label', p.title + ': ' + v.label + ', ' + corner + ' corner. Waveforms over ' + fmt(x1 - x0) + ' ns.' +
+      (v.marks && v.marks.length ? ' Goes wrong (' + word(p, v.verdict) + ') at ' + v.marks.map(function (k) {
+        return k[1] > k[0] ? fmt(k[0]) + ' to ' + fmt(k[1]) : fmt(k[0]);
+      }).join(', ') + ' ns.' : ''));
     var id = 'glc' + p.id, clip = sv('clipPath', {id: id}), u, t, s;
     clip.appendChild(sv('rect', {x: m.l, y: m.t - 2, width: pw, height: ph + 4}));
     svg.appendChild(clip);
     svg.appendChild(sv('rect', {'class': 'gl-band', x: m.l, y: Y(2.0), width: pw, height: Y(0.8) - Y(2.0)}));
+    p.spans.forEach(function (k) {
+      svg.appendChild(sv('rect', {'class': 'gl-mark ' + v.verdict, x: k[0].toFixed(1), y: m.t, width: (k[1] - k[0]).toFixed(1), height: ph}));
+    });
     for (u = Math.ceil(y0); u <= y1; u++) {
       svg.appendChild(sv('line', {'class': 'gl-grid', x1: m.l, x2: m.l + pw, y1: Y(u), y2: Y(u)}));
       svg.appendChild(sv('text', {x: m.l - 6, y: Y(u) + 3.5, 'text-anchor': 'end'}, u === Math.floor(y1) ? u + ' V' : '' + u));
@@ -1832,6 +1883,15 @@ CIRCUITS_JS = r'''<script>
     var x = g.X(t), rows = 0;
     p.hg.appendChild(sv('line', {'class': 'gl-hair', x1: x, x2: x, y1: g.m.t, y2: g.m.t + g.ph}));
     p.tip.appendChild(el('div', {'class': 'h'}, fmt(t) + ' ns'));
+    p.spans.forEach(function (k) {            // inside a shaded stretch: on which signal
+      if (x < k[0] || x > k[1]) return;
+      var on = [];
+      k[2].forEach(function (q) { if (q[2] && on.indexOf(q[2]) < 0) on.push(q[2]); });
+      var row = el('div', {'class': 'r'});
+      row.appendChild(el('i', {'class': 'dot ' + v.verdict}));
+      row.appendChild(el('span', null, 'shaded: ' + on.join(', ')));
+      p.tip.appendChild(row);
+    });
     v.traces.forEach(function (tr) {
       if (p.off[tr.name]) return;
       var u = at(tr, t), k = p.data.signals.indexOf(tr.name) + 1;
@@ -1913,6 +1973,7 @@ CIRCUITS_JS = r'''<script>
       if (!p) {
         p = box.glPlot = {box: box, id: ++uid, verdicts: {}, title: (box.closest('.gl-sc').querySelector('.gl-q strong') || {}).textContent || ''};
         try { p.verdicts = JSON.parse(box.getAttribute('data-verdicts') || '{}'); } catch (e) {}
+        try { p.says = JSON.parse(box.getAttribute('data-says') || '{}'); } catch (e) {}
         plots.push(p);
         fetch(box.getAttribute('data-src')).then(function (r) {
           if (!r.ok) throw new Error(r.status);
