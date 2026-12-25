@@ -662,9 +662,8 @@ def img_wh(path):
 
 
 # svgplot's figures are drawn on white with their colours as attributes. Shown as images they cannot take the
-# page's colours, but an SVG image does answer prefers-color-scheme itself: theme_svgs() gives each a style
-# sheet for dark mode (a rule beats an attribute): the page's dark surface and inks, and for the series the dark
-# steps of the same hues that the interactive plots use.
+# page's colours, so theme_svgs() gives each a style sheet for dark mode (a rule beats an attribute): the page's
+# dark surface and inks, and for the series the dark steps of the same hues that the interactive plots use.
 SVG_DARK = {
     'fill': {'white': '#1d1d1c', '#111': '#ebeae6', '#444': '#b4b3ad', '#555': '#b4b3ad', '#666': '#a2a19b',
              '#777': '#a2a19b', '#888': '#a2a19b', '#c0392b': '#eb6263', '#9a7b12': '#d28e05', '#2b7a2b': '#0aac23',
@@ -680,24 +679,47 @@ SVG_DARK = {
 
 
 def theme_svgs(root):
-    """Every figure of svgplot's under root (an svg on a white rectangle) gets SVG_DARK as a style sheet"""
+    """Every figure of svgplot's under root (an svg on a white rectangle) gets SVG_DARK as a style sheet for
+    dark mode, which is what it shows when opened by itself. Browsers do not agree on prefers-color-scheme
+    inside an image (WebKit does not answer it, Chromium answers with the embedding element's color-scheme),
+    so each also gets a twin, <name>.dark.svg, with the same rules unconditional, and the page chooses
+    between the two itself (dark_pictures). Returns the themed files, relative to root."""
     series = {**SVG_DARK['stroke'], **SVG_DARK['fill']}
-    css = ('<style>@media (prefers-color-scheme: dark){text{fill:#ebeae6}'
-           + ''.join(f"[{a}='{k}']{{{a}:{v}}}" for a in ('fill', 'stroke')
-                     for k, v in (series if a == 'fill' else SVG_DARK['stroke']).items()) + '}</style>')
-    n = 0
+    rules = ('text{fill:#ebeae6}' + ''.join(f"[{a}='{k}']{{{a}:{v}}}" for a in ('fill', 'stroke')
+                                           for k, v in (series if a == 'fill' else SVG_DARK['stroke']).items()))
+    css = f'<style>@media (prefers-color-scheme: dark){{{rules}}}</style>'
+    themed = set()
     for folder, _, files in os.walk(root):
         for f in files:
             path = os.path.join(folder, f)
-            if not f.endswith('.svg') or f.endswith('.circuit.svg'):
+            if not f.endswith('.svg') or f.endswith(('.circuit.svg', '.dark.svg')):
                 continue
-            text = open(path).read()
+            text = open(path).read().replace(css, '')          # (a build over an earlier one's files)
             if "fill='white'" not in text[:400] or 'prefers-color-scheme' in text:
                 continue
             at = text.index('>') + 1
             open(path, 'w').write(text[:at] + css + text[at:])
-            n += 1
-    return n
+            open(path[:-4] + '.dark.svg', 'w').write(f'{text[:at]}<style>{rules}</style>{text[at:]}')
+            themed.add(os.path.relpath(path, root).replace(os.sep, '/'))
+    return themed
+
+
+def dark_pictures(page, root, themed):
+    """In the page (a file under root) every image of a themed figure becomes a <picture> that takes the
+    figure's dark twin in dark mode: the page's own media query, which every browser answers. SWITCH_JS
+    keeps the twin in step when it changes an image."""
+    if not os.path.isfile(page):
+        return
+    here = os.path.dirname(page)
+
+    def wrap(m):
+        src = m.group(1)
+        if os.path.relpath(os.path.normpath(os.path.join(here, src)), root).replace(os.sep, '/') not in themed:
+            return m.group(0)
+        return (f'<picture><source media="(prefers-color-scheme: dark)" srcset="{src[:-4]}.dark.svg">'
+                f'{m.group(0)}</picture>')
+    text = open(page).read()
+    open(page, 'w').write(re.sub(r'<img\b[^>]*?\ssrc="([^"?#]+\.svg)"[^>]*>', wrap, text))
 
 
 def spice_helpers(base):
@@ -1273,6 +1295,7 @@ h2[id] { scroll-margin-top: calc(var(--navh, 0px) + 12px); }
   margin: 0 0 16px; }
 .pics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); }
 figure { margin: 0; position: relative; background: #0d1117; }
+picture { display: block; }
 figure img, .noimg { display: block; width: 100%; height: auto; object-fit: contain; }
 .pics figure:not(.wide) img, .noimg { aspect-ratio: 1; }
 .noimg { display: grid; place-items: center; color: #888; }
@@ -1418,6 +1441,8 @@ SWITCH_JS = '''<script>
 (function () {
   var groups = document.querySelectorAll('.cornersw');
   if (!groups.length) return;
+  var night = window.matchMedia('(prefers-color-scheme: dark)');
+  function dark(p) { return p.slice(0, -4) + '.dark.svg'; }
   function pick(c) {
     document.querySelectorAll('.cornersw button').forEach(function (b) {
       var on = b.getAttribute('data-corner') === c;
@@ -1427,7 +1452,12 @@ SWITCH_JS = '''<script>
     document.querySelectorAll('img.sw').forEach(function (img) {
       var p = img.getAttribute('data-' + c), f = img.closest('figure');
       f.hidden = !p;
-      if (p && img.getAttribute('src') !== p) { img.setAttribute('src', p); img.parentNode.setAttribute('href', p); }
+      if (p && img.getAttribute('src') !== p) {
+        var s = img.parentNode.querySelector('source');      // the figure's dark twin (dark_pictures)
+        if (s) s.setAttribute('srcset', dark(p));
+        img.setAttribute('src', p);
+        img.closest('a').setAttribute('href', p);
+      }
     });
     document.querySelectorAll('.cname').forEach(function (n) { n.textContent = c; });
     document.querySelectorAll('[data-col]').forEach(function (n) {
@@ -1441,7 +1471,7 @@ SWITCH_JS = '''<script>
     document.querySelectorAll('img.sw').forEach(function (img) {
       ['ss', 'tt', 'ff'].forEach(function (c) {
         var p = img.getAttribute('data-' + c);
-        if (p) new Image().src = p;
+        if (p) new Image().src = img.parentNode.querySelector('source') && night.matches ? dark(p) : p;
       });
     });
   }
@@ -2064,7 +2094,9 @@ as artifacts on the <a href="{SERVER}/{REPO}/actions/workflows/targets.yml">Acti
 </html>
 """
     open(os.path.join(out, 'index.html'), 'w').write(page)
-    theme_svgs(out)
+    themed = theme_svgs(out)
+    for p in ('index.html', os.path.join('transistor', 'index.html')):
+        dark_pictures(os.path.join(out, p), out, themed)
     print(f'{out}/index.html: {len(pdks)} layouts, {len(boards)} boards')
 
 
