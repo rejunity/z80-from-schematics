@@ -51,3 +51,13 @@ print("\nZEXDOC, million instructions a second (best of 5 x 50M, CPU %s)" % cpu)
 for e in exes:
     print(f"{os.path.basename(e):20} {50 / best[e]:6.1f}")
 PY
+# the CPU's own counters, where the machine lets a guest read them
+if command -v perf > /dev/null; then
+  echo
+  echo "perf stat, 50M instructions of ZEXDOC each"
+  for n in rc_lto_nopie rc_lto_nopie_nospec rc_lto_pie rc_lto_pie_nospec rc_nolto_nopie sz_nopie sz_nopie_nospec; do
+    echo "-- $n"
+    perf stat -x, -e cycles,instructions,branches,branch-misses,task-clock \
+      taskset -c "$CPU" "$OUT/$n" tests/zex/zexdoc.com 50000000 2>&1 > /dev/null | cut -d, -f1-3 || true
+  done
+fi
