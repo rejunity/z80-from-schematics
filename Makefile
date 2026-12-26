@@ -94,7 +94,7 @@ CTEST_BINS := $(patsubst $(TESTS)/common/%.c,$(BIN)/%,$(CTEST_SRCS))
 RTL_SRCS  := $(wildcard $(RTL)/*.v)
 
 .PHONY: record_pz80 record_pz80_traces verify_pz80_traces event_sweep_recorded event_sweep_rtl event_sweep_verify
-.PHONY: xyflags xyflags_rtl xyflags_pz80 xy_study cfast cfast_bench cfast_tune cfast_identity cfast_single cfast_single_identity pinhash phase_identity zexrunner_tick timing_sdc timing_sdc_check chip_sim_check nix_retry_check equiv all cmodel ctest rtl iverilog verilator verilator_zex zexall_rtl zexall_subset_c zexall_subset_rtl verilator_basic verilator_basic_netlist compare test zexdoc zexall clean dirs tracegen zexrunner prelim fuse fuse_runner fuse_rtl fuse_pz80 all-tests silicon_cycles silicon_async perfectz80 perfectz80_rtl perfectz80_netlist synth iverilog_netlist pin_scenarios pin_scenarios_rtl pin_scenarios_netlist event_sweep basicrunner basic tinybasic basic_tests basic_c_tests basic_rtl_tests basic_netlist_tests z80test_runner z80test verilator_z80test z80test_rtl halt2int halt2int_probe lockstep
+.PHONY: xyflags xyflags_rtl xyflags_pz80 xy_study cfast cfast_bench cfast_bench_ref cfast_tune cfast_identity cfast_single cfast_single_identity pinhash phase_identity zexrunner_tick timing_sdc timing_sdc_check chip_sim_check nix_retry_check equiv all cmodel ctest rtl iverilog verilator verilator_zex zexall_rtl zexall_subset_c zexall_subset_rtl verilator_basic verilator_basic_netlist compare test zexdoc zexall clean dirs tracegen zexrunner prelim fuse fuse_runner fuse_rtl fuse_pz80 all-tests silicon_cycles silicon_async perfectz80 perfectz80_rtl perfectz80_netlist synth iverilog_netlist pin_scenarios pin_scenarios_rtl pin_scenarios_netlist event_sweep basicrunner basic tinybasic basic_tests basic_c_tests basic_rtl_tests basic_netlist_tests z80test_runner z80test verilator_z80test z80test_rtl halt2int halt2int_probe lockstep
 
 all: cmodel ctest
 
@@ -828,6 +828,7 @@ cfast_single_identity: cfast_single pinhash
 # where settings.mk comes from. About 15 minutes a compiler.
 # e.g. make cfast_tune CFAST_TUNE_ARGS="--cc gcc16=gcc-16 --cc clang=clang --cpu 3 --pgo"
 CFAST_BENCH_ARGS ?=
+BENCH_OUT ?= $(BUILD)/bench
 BENCH_REFS := $(SCRIPTS)/refs
 # the oracles' redcode (make lockstep, make xy_study), not the benchmark's
 REDCODE_FLAGS := -I$(BENCH_REFS)/redcode_z80 -I$(BENCH_REFS)/redcode_z80/Zeta \
@@ -844,8 +845,16 @@ BENCH_REDCODE_INC := -I$(BENCH_REFS)/redcode_z80 -I$(BENCH_REFS)/redcode_z80/Zet
   -DZ80_STATIC -DZ80_WITH_LOCAL_HEADER -DZ80_WITH_EXECUTE
 
 cfast_bench: $(BENCH_BINS)
-	@$(PYTHON) $(SCRIPTS)/cfast_bench.py --bin $(BENCH_BIN) --layouts "$(BENCH_LAYOUTS)" --out $(BUILD)/bench \
-	  --cc "$(BENCH_CC)" --flags="$(BENCH_O)" $(CFAST_BENCH_ARGS)
+	@$(PYTHON) $(SCRIPTS)/cfast_bench.py --bin $(BENCH_BIN) --layouts "$(BENCH_LAYOUTS)" --out $(BENCH_OUT) \
+	  --cc "$(BENCH_CC)" --flags="$(BENCH_O)" $(if $(BENCH_WHERE),--where "$(BENCH_WHERE)") $(CFAST_BENCH_ARGS)
+
+# the same on one machine that stays the same, kept in the repository
+# (cfast/bench/ref/bench.{md,json,svg}): the site shows it beside the runs on
+# GitHub's runners, whose CPU changes from run to run. Run it on that
+# machine and commit the three files.
+# e.g. make cfast_bench_ref BENCH_CC=/path/to/gcc-16 CFAST_BENCH_ARGS="--cpu 3"
+cfast_bench_ref:
+	@$(MAKE) cfast_bench BENCH_OUT=$(CFAST)/bench/ref BENCH_WHERE="$(or $(BENCH_WHERE),the project's reference machine)"
 
 cfast_tune: $(CFAST_DEP)
 	@$(PYTHON) $(SCRIPTS)/cfast_tune.py --out $(BUILD)/tune $(CFAST_TUNE_ARGS)

@@ -9,7 +9,8 @@ table) and bench.svg (the same as bars).
                          [--prog tests/zex/zexdoc.com]
                          [--instr 50000000] [--rounds 5] [--cpu N]
                          [--pick-rounds 2] [--pick-seconds 1.0]
-                         [--cc CC] [--flags "-O3"] [--out build/bench]
+                         [--cc CC] [--flags "-O3"] [--where TEXT]
+                         [--out build/bench]
 
 make cfast_bench builds every emulator with its own fast options in every
 layout the compiler can make (cfast/bench/settings.mk: with or without
@@ -82,10 +83,18 @@ def cpu_name():
     return name or platform.processor() or platform.machine()
 
 
-def machine(cc=None):
+def cpu_short(name):
+    """Intel Core i7-7700 of Intel(R) Core(TM) i7-7700 CPU @ 3.60GHz, AMD EPYC 7763 of AMD EPYC 7763
+    64-Core Processor: the CPU's name as a chart's title has room for it"""
+    name = re.sub(r"\((R|TM|tm)\)", "", name)
+    name = re.sub(r"\s+(CPU\b.*|@.*|\d+-Core Processor.*|Processor.*)$", "", name)
+    return re.sub(r"\s+", " ", name).strip()
+
+
+def machine(cc=None, where=None):
     cpu = cpu_name()
     cc = subprocess.run([cc or os.environ.get("CC", "cc"), "--version"], capture_output=True, text=True).stdout.split("\n")[0]
-    where = (f"GitHub Actions ({os.environ.get('ImageOS', os.environ.get('RUNNER_OS', ''))})"
+    where = where or (f"GitHub Actions ({os.environ.get('ImageOS', os.environ.get('RUNNER_OS', ''))})"
              if os.environ.get("GITHUB_ACTIONS") else platform.node())
     git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True).stdout.strip()
     return {"cpu": cpu, "cores": os.cpu_count(), "compiler": cc, "where": where,
@@ -173,12 +182,12 @@ def svg(res, m, a):
     o = [f"<svg xmlns='http://www.w3.org/2000/svg' width='{W}' height='{H}' viewBox='0 0 {W} {H}' "
          f"font-family='Helvetica, Arial, sans-serif'>",
          f"<rect width='{W}' height='{H}' fill='white'/>",
-         f"<text x='16' y='24' font-size='15' font-weight='bold' fill='#111'>C Z80 emulators on ZEXDOC: "
-         f"million instructions a second</text>",
-         f"<text x='16' y='42' font-size='11.5' fill='#555'>{e(m['cpu'])}, {e(compiler_short(m['compiler']))} "
-         f"{e(a.flags)}{f', each in the fastest of its {len(a.layout_list)} builds here' if len(a.layout_list) > 1 else ''}</text>",
-         f"<text x='16' y='57' font-size='11.5' fill='#555'>best of {a.rounds} x {a.instr / 1e6:g}M instructions; "
-         f"Z80 clock in grey; commit {e(m['commit'])}, {e(m['date'])}</text>"]
+         f"<text x='16' y='24' font-size='15' font-weight='bold' fill='#111'>{e(cpu_short(m['cpu']))}: C Z80 emulators "
+         f"on ZEXDOC, million instructions a second</text>",
+         f"<text x='16' y='42' font-size='11.5' fill='#555'>{e(compiler_short(m['compiler']))} "
+         f"{e(a.flags)}{f', each in the fastest of its {len(a.layout_list)} builds here' if len(a.layout_list) > 1 else ''}; "
+         f"best of {a.rounds} x {a.instr / 1e6:g}M instructions; Z80 clock in grey</text>",
+         f"<text x='16' y='57' font-size='11.5' fill='#555'>{e(m['where'])}, commit {e(m['commit'])}, {e(m['date'])}</text>"]
     for k, r in enumerate(res):
         y = top + row * k
         w = max(r["minstr"] * scale, 1)
@@ -208,6 +217,7 @@ def main():
     ap.add_argument("--out", default="build/bench")
     ap.add_argument("--cc", help="the compiler the emulators were built with (default $CC, or cc)")
     ap.add_argument("--flags", default="-O2", help="the flags they were all built with")
+    ap.add_argument("--where", help="where it runs, for the footnote (default: GitHub Actions and its image, or the host's name)")
     ap.add_argument("--layouts", default="", help="the directories of --bin that hold one build of every emulator "
                     "each, named of lto/nolto, pad/nopad, pie/nopie (none: the binaries are in --bin itself)")
     ap.add_argument("--pick-rounds", type=int, default=2, help="runs of each layout to choose the fastest by")
@@ -238,7 +248,7 @@ def main():
                     **({"layout": layout, "build": layout_words(layout, a.flags)} if layout else {}),
                     **({"layouts_minstr": {l: pick_n / v / 1e6 for l, v in picked.items()},
                         "layouts_instructions": pick_n} if picked else {})})
-    m = machine(a.cc)
+    m = machine(a.cc, a.where)
     os.makedirs(a.out, exist_ok=True)
     json.dump({"machine": m, "program": os.path.basename(a.prog), "instructions": a.instr, "rounds": a.rounds,
                "cpu_pinned": a.cpu, "flags": a.flags, "layouts": a.layout_list,

@@ -1226,45 +1226,94 @@ def md_inline(text):
     return re.sub(r'`([^`]+)`', r'<code>\1</code>', t)
 
 
-def cfast_bench(src, out):
-    """The C model's speed: ci.yml's latest cfast-bench artifact (scripts/cfast_bench.py's bench.json and
-    bench.svg, in <src>/cfast-bench/), its chart at <out>/cfast-bench.svg -- a fixed address, which
-    cfast/BENCHMARK.md shows -- and its table. '' when there is none."""
-    d = os.path.join(src, 'cfast-bench')
+BENCH_REF = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'cfast', 'bench', 'ref')
+
+
+def cpu_short(name):
+    """Intel Core i7-7700 of Intel(R) Core(TM) i7-7700 CPU @ 3.60GHz (scripts/cfast_bench.py's, for its chart's title)"""
+    name = re.sub(r'\((R|TM|tm)\)', '', name)
+    name = re.sub(r'\s+(CPU\b.*|@.*|\d+-Core Processor.*|Processor.*)$', '', name)
+    return re.sub(r'\s+', ' ', name).strip()
+
+
+def bench_run(d, out, chart, said):
+    """One run of scripts/cfast_bench.py (bench.json and bench.svg in d): (its bench.json, its CPU in short, its
+    chart -- copied to <out>/<chart> -- and table), or None when there is none. said(b) is the sentence
+    over the chart."""
     if not os.path.isfile(os.path.join(d, 'bench.json')):
-        return ''
+        return None
     e = html.escape
     b = json.load(open(os.path.join(d, 'bench.json')))
     m, res = b['machine'], b['results']
+    fig = ''
     if os.path.isfile(os.path.join(d, 'bench.svg')):
-        shutil.copy(os.path.join(d, 'bench.svg'), os.path.join(out, 'cfast-bench.svg'))
+        shutil.copy(os.path.join(d, 'bench.svg'), os.path.join(out, chart))
+        fig = (f'<div class="figs"><figure><img src="{chart}"{img_wh(os.path.join(out, chart))} '
+               f'alt="ZEXDOC million instructions a second, per emulator, on {e(cpu_short(m.get("cpu", "")))}" loading="lazy"></figure></div>')
     base = next((r for r in res if r['binary'] == 'zexfast'), res[0])
+    build = any(r.get('build') for r in res)
+    # a build without the flags all have: "-flto, padded jumps" of "-O3 -flto, padded jumps"
+    lay = lambda w: (w[len(b.get('flags', '')):].lstrip(' ,') if w.startswith(b.get('flags', '')) else w) or 'none of them'
     rows = ''.join(
         f"<tr><td class=\"nw\">{'<strong>' + e(r['name']) + '</strong>' if r is base else e(r['name'])}</td>"
         f"<td>{e(r['steps'])}</td><td>{r['minstr']:.1f}</td><td>{r['mhz']:.0f} MHz</td>"
-        f"<td>{r['minstr'] / base['minstr']:.2f}×</td><td class=\"muted\">{md_inline(r.get('about', ''))}</td></tr>"
+        f"<td>{r['minstr'] / base['minstr']:.2f}×</td>" + (f"<td class=\"nw\">{e(lay(r.get('build', '')))}</td>" if build else '')
+        + f"<td class=\"muted\">{md_inline(r.get('about', ''))}</td></tr>"
         for r in res)
-    ref = m.get('ref') or 'main'
-    run = (f'<a href="{SERVER}/{REPO}/actions/runs/{m["run"]}">ci.yml run</a>' if m.get('run') else 'ci.yml')
-    commit = (f'<a href="{SERVER}/{REPO}/commit/{m["commit"]}">{e(m["ref"]) + " @ " if m.get("ref") else ""}'
-              f'{e(m["commit"])}</a>') if m.get('commit') else ''
     ver = re.search(r'\d+\.\d+(\.\d+)?', m.get('compiler', ''))
     cc = m.get('compiler', '').split(' (')[0].split(' version')[0] + (' ' + ver.group(0) if ver else '')
-    built = (f", each built with {e(cc)} {e(b.get('flags', ''))} in the fastest of its {len(b['layouts'])} builds there"
-             if len(b.get('layouts', [])) > 1 else '')
+    commit = (f'<a href="{SERVER}/{REPO}/commit/{m["commit"]}">{e(m["commit"])}</a>') if m.get('commit') else ''
+    how = (f"{b['instructions'] / 1e6:g} million instructions, the best of {b['rounds']} rounds of CPU time; {e(cc)} "
+           f"{e(b.get('flags', ''))}" + (f", each emulator in the fastest of its {len(b['layouts'])} builds on this CPU"
+                                         if len(b.get('layouts', [])) > 1 else ''))
+    return b, cpu_short(m.get('cpu', '')), f"""<p class="muted">{said(b, commit)} {how}.</p>
+{fig}
+<div class="scroll"><table>
+<thead><tr><th>Emulator</th><th>Sees every</th><th>ZEXDOC Minstr/s</th><th>Z80 clock</th><th>Against cfast</th>
+{'<th>Fastest with</th>' if build else ''}<th>What it is</th></tr></thead>
+<tbody>{rows}</tbody></table></div>"""
+
+
+def cfast_bench(src, out):
+    """The C model's speed, measured twice by scripts/cfast_bench.py: ci.yml's latest cfast-bench artifact
+    (<src>/cfast-bench/), on whichever CPU GitHub gave that run, and the repository's reference run
+    (cfast/bench/ref/, make cfast_bench_ref), on a machine that stays the same. A tab each, named by its
+    CPU, with its chart -- <out>/cfast-bench.svg and cfast-bench-ref.svg, fixed addresses, which
+    cfast/BENCHMARK.md shows -- and its table. '' when there is neither."""
+    e = html.escape
+
+    def ci_said(b, commit):
+        m = b['machine']
+        run = (f'<a href="{SERVER}/{REPO}/actions/runs/{m["run"]}">ci.yml run</a>' if m.get('run') else 'ci.yml run')
+        return (f"<strong>{e(m.get('cpu', ''))}</strong>: the CPU GitHub gave the latest {run} on "
+                f"{e(m.get('ref') or 'main')}{' @ ' + commit if commit else ''}, {e(m.get('date', ''))}. "
+                f"Every push measures again, on one of several CPUs.")
+
+    def ref_said(b, commit):
+        m = b['machine']
+        return (f"<strong>{e(m.get('cpu', ''))}</strong>: one machine that stays the same, measured by hand "
+                f"(make cfast_bench_ref){' at ' + commit if commit else ''}, {e(m.get('date', ''))}.")
+
+    runs = [(key, label, r) for key, label, r in (
+        ('ci', "GitHub's runner", bench_run(os.path.join(src, 'cfast-bench'), out, 'cfast-bench.svg', ci_said)),
+        ('ref', 'Reference machine', bench_run(BENCH_REF, out, 'cfast-bench-ref.svg', ref_said))) if r]
+    if not runs:
+        return ''
+    if len(runs) > 1:
+        bar = tabbar([(key, f'{e(label)}<span class="cpu">{e(cpu)}</span>', '') for key, label, (_, cpu, _) in runs],
+                     'Measured on', runs[0][0])
+        body = (f'<div class="tabset">{bar}' + ''.join(
+            f'<div class="tabpane" data-tab="{key}"{"" if i == 0 else " hidden"}>{pane}</div>'
+            for i, (key, _, (_, _, pane)) in enumerate(runs)) + '</div>')
+    else:
+        body = runs[0][2][2]
     return f"""<h2 id="cfast">The C model, for emulators</h2>
 <p class="muted">cfast is the C model generated into a phase engine: every half clock the same pins as the model
 and the RTL (make cfast_identity), at the speed an emulator needs. Here it runs against four other C Z80
-emulators on the same {b['instructions'] / 1e6:g} million ZEXDOC instructions, the best of {b['rounds']}
-rounds of CPU time on GitHub's runner ({e(m.get('cpu', ''))}){built}: the latest {run}{' on ' + commit if commit else ''},
-{e(m.get('date', ''))}. Every push runs it; how, and what the columns mean:
-<a href="{SERVER}/{REPO}/blob/{e(ref)}/cfast/BENCHMARK.md">cfast/BENCHMARK.md</a>.</p>
-<div class="figs"><figure><img src="cfast-bench.svg"{img_wh(os.path.join(out, 'cfast-bench.svg'))} alt="ZEXDOC million instructions a second, per emulator"
-loading="lazy"></figure></div>
-<div class="scroll"><table>
-<thead><tr><th>Emulator</th><th>Sees every</th><th>ZEXDOC Minstr/s</th><th>Z80 clock</th><th>Against cfast</th>
-<th>What it is</th></tr></thead>
-<tbody>{rows}</tbody></table></div>"""
+emulators on the same ZEXDOC instructions, each built the way it runs fastest on the CPU it is measured on.
+How, and what the columns mean:
+<a href="{SERVER}/{REPO}/blob/main/cfast/BENCHMARK.md">cfast/BENCHMARK.md</a>.</p>
+{body}"""
 
 
 SITE_CSS = ''':root { --bg: #f7f7f5; --fg: #1c1c1a; --muted: #6a6a64; --card: #fff; --line: #e2e1dc; --link: #1f55c0; }
@@ -1359,6 +1408,7 @@ tr.sel > td, th.sel, td.sel { background: color-mix(in srgb, var(--link) 10%, va
   border-radius: 999px; background: var(--card); color: var(--fg); cursor: pointer; }
 .tabsw button[aria-selected="true"] { background: var(--link); border-color: var(--link); color: var(--bg); }
 .tabsw button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.tabsw .cpu { margin-left: 7px; font-size: 12px; opacity: .8; }
 .tabset > .tabpane > .figs, .figs.tabover { margin: 0; }
 .tabpane > p.muted { margin: 0 0 8px; font-size: 14px; }
 /* a pane of figures of unlike heights: two columns, each filled */
