@@ -39,14 +39,16 @@ landed on an EPYC 7763, an EPYC 9V74 (above), an EPYC 9V45 and a Xeon
 6975P-C: `z80f_run` ran 36, 52, 66 and 73 Minstr/s on them, and redcode
 between 3.4 and 4.3 times that (5.2 times on an i7-7700). That is why each
 emulator's build is chosen on the machine ([The builds](#the-builds)). The
-macOS job runs the same on Apple silicon with Apple's clang; its table is
-in that job's summary.
+macOS job (`macos.yml`) runs the same on Apple silicon with Apple's clang,
+what a Mac builds with out of the box, and without holding a run to one
+core; its table is in that job's summary, and the site shows it as a third
+measurement.
 
 For numbers that can be compared from one change to the next, the same
 benchmark is kept from one machine that stays the same, an Intel Core
 i7-7700: `make cfast_bench_ref`, run there by hand, writes
-[`cfast/bench/ref/`](bench/ref/bench.md). The site shows both, each under
-its CPU's name.
+[`cfast/bench/ref/`](bench/ref/bench.md). The site shows all three, each
+under its CPU's name.
 
 ![ZEXDOC, million instructions a second, per emulator, on the reference machine](bench/ref/bench.svg)
 
@@ -236,6 +238,7 @@ clang 21.
 CI's `cfast-bench` job runs it on every push, after `make cfast_identity`
 has checked cfast against the model in every phase: the table is in the
 job's summary and its artifact `cfast-bench` (90 days). `pages.yml` puts
-main's latest one on the site with the chart above, beside the reference
+main's latest one on the site with the chart above, beside the macOS
+job's latest (its artifact `cfast-bench-macos`) and the reference
 machine's. That one is not automatic: `make cfast_bench_ref` on the
 machine, and commit `cfast/bench/ref/`.

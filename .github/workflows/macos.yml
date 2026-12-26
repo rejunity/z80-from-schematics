@@ -41,9 +41,17 @@ jobs:
       - name: cfast as one header, phase by phase (make cfast_single_identity)
         run: make cfast_single_identity
       - name: Every emulator on ZEXDOC, on Apple silicon (make cfast_bench)
-        # no CPU pinning (macOS has no taskset); the table goes to the
-        # job's summary only -- the site's chart takes ci.yml's Linux runs.
-        # BENCH_CC=cc: Apple's clang, whatever gcc Homebrew has put beside it
+        # no CPU pinning (macOS has no taskset). BENCH_CC=cc: Apple's clang,
+        # what a Mac builds with out of the box, whatever gcc Homebrew has
+        # put beside it. The table goes to the job's summary, and with the
+        # numbers and the chart to the site (pages.yml), beside ci.yml's
+        # Linux run and the reference machine's.
         run: |
           make -j3 cfast_bench BENCH_CC=cc CFAST_BENCH_ARGS="--rounds 5"
           cat build/bench/bench.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the table, the numbers and the chart (the site shows the latest, pages.yml)
+        uses: actions/upload-artifact@v6
+        with:
+          name: cfast-bench-macos
+          path: build/bench/
+          retention-days: 90

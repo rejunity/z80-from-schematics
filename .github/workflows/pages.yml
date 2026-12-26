@@ -81,6 +81,19 @@ jobs:
           done
           echo "no cfast-bench artifact on main" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: The latest cfast benchmark on macOS, if there is one
+        run: |
+          # macos.yml's, the same way
+          for id in $(gh run list -R "$GITHUB_REPOSITORY" --workflow macos.yml --branch main --status completed \
+                        --limit 10 --json databaseId -q '.[].databaseId'); do
+            if gh run download "$id" -R "$GITHUB_REPOSITORY" -n cfast-bench-macos -D "dl/cfast-bench-macos-$id"; then
+              mv "dl/cfast-bench-macos-$id" dist/cfast-bench-macos
+              echo "cfast-bench-macos from macos.yml run $id" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          echo "no cfast-bench-macos artifact on main" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: The pads on the boards of 8-bit computers, if the test-set's repository has them
         env:
           CIRCUITS_REPO: rejunity/ws3-z80-open-silicon-gf180mcu
