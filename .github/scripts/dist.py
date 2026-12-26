@@ -1317,6 +1317,7 @@ def cfast_bench(src, out):
 <p class="muted">cfast is the C model generated into a phase engine: every half clock the same pins as the model
 and the RTL (make cfast_identity), at the speed an emulator needs. Here it runs against four other C Z80
 emulators on the same ZEXDOC instructions, each built the way it runs fastest on the CPU it is measured on.
+The tables add cfast stepped a half clock per call and the model it is generated from.
 How, and what the columns mean:
 <a href="{SERVER}/{REPO}/blob/main/cfast/BENCHMARK.md">cfast/BENCHMARK.md</a>.</p>
 {body}"""

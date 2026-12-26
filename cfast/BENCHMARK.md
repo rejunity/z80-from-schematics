@@ -9,7 +9,9 @@ against (`scripts/refs/`), on the same instructions.
 ![ZEXDOC, million instructions a second, per emulator](https://rejunity.github.io/z80-from-schematics/cfast-bench.svg)
 
 The chart is the latest run of CI's `cfast-bench` job, which runs on every
-push; the project's site shows it with its table
+push; it has cfast as `z80f_run` and the four other emulators, and leaves
+`z80f_tick` and the C model to the table. The project's site shows it with
+its table
 ([the C model, for emulators](https://rejunity.github.io/z80-from-schematics/#cfast)).
 The table below is one run of it on GitHub's runner:
 
