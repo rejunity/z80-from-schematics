@@ -17,6 +17,14 @@ rc rc_lto_nopie_nospec -O3 -flto=auto -fno-pie -no-pie $NOSPEC
 rc rc_lto_pie          -O3 -flto=auto
 rc rc_lto_pie_nospec   -O3 -flto=auto $NOSPEC
 rc rc_nolto_nopie      -O3 -fno-pie -no-pie
+# where the handlers sit: one to a 64-byte line, or to 32 bytes
+rc rc_lto_nopie_a64        -O3 -flto=auto -fno-pie -no-pie -falign-functions=64
+rc rc_lto_nopie_a32        -O3 -flto=auto -fno-pie -no-pie -falign-functions=32
+rc rc_lto_nopie_nospec_a64 -O3 -flto=auto -fno-pie -no-pie $NOSPEC -falign-functions=64
+rc rc_lto_pie_a64          -O3 -flto=auto -falign-functions=64
+rc rc_lto_pie_a32          -O3 -flto=auto -falign-functions=32
+rc rc_lto_pie_nospec_a64   -O3 -flto=auto $NOSPEC -falign-functions=64
+rc rc_nolto_nopie_a64      -O3 -fno-pie -no-pie -falign-functions=64
 sz sz_nopie            -O3 -fno-pie -no-pie
 sz sz_nopie_nospec     -O3 -fno-pie -no-pie $NOSPEC
 sz sz_pie              -O3
@@ -51,13 +59,3 @@ print("\nZEXDOC, million instructions a second (best of 5 x 50M, CPU %s)" % cpu)
 for e in exes:
     print(f"{os.path.basename(e):20} {50 / best[e]:6.1f}")
 PY
-# the CPU's own counters, where the machine lets a guest read them
-if command -v perf > /dev/null; then
-  echo
-  echo "perf stat, 50M instructions of ZEXDOC each"
-  for n in rc_lto_nopie rc_lto_nopie_nospec rc_lto_pie rc_lto_pie_nospec rc_nolto_nopie sz_nopie sz_nopie_nospec; do
-    echo "-- $n"
-    perf stat -x, -e cycles,instructions,branches,branch-misses,task-clock \
-      taskset -c "$CPU" "$OUT/$n" tests/zex/zexdoc.com 50000000 2>&1 > /dev/null | cut -d, -f1-3 || true
-  done
-fi
