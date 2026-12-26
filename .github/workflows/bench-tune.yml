@@ -10,6 +10,12 @@ on:
       args:
         description: more arguments for scripts/cfast_tune.py (--only redcode, --pgo, --rounds 5)
         default: ''
+      cpu:
+        description: only on a runner whose CPU model matches this (grep -E), e.g. "EPYC 7763"; others stop at once
+        default: ''
+      tries:
+        description: how many runners to ask for, as a list; GitHub hands out several CPU models
+        default: '[1]'
   push:
     branches: [bench-fastest-settings]
     paths: ['.github/workflows/bench-tune.yml']
@@ -23,37 +29,58 @@ jobs:
     name: Every emulator in every build (make cfast_tune)
     runs-on: ubuntu-24.04
     timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        try: ${{ fromJSON(inputs.tries || '[1, 2, 3, 4, 5]') }}
     env:
       TUNE_ARGS: ${{ inputs.args }}
+      # the push on this branch: the AMD runners, the first study ran on an Intel one
+      TUNE_CPU: ${{ inputs.cpu || (github.event_name == 'push' && 'EPYC') || '' }}
     steps:
+      - name: Which machine
+        id: machine
+        run: |
+          model=$(lscpu | sed -n 's/^Model name: *//p')
+          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|L[123]'
+          if [ -n "$TUNE_CPU" ] && ! echo "$model" | grep -Eq "$TUNE_CPU"; then
+            echo "::notice::$model is not the CPU asked for ($TUNE_CPU): nothing run"
+            echo "run=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::the study runs on $model"
+            echo "run=yes" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v5
+        if: steps.machine.outputs.run == 'yes'
       - name: Install C toolchain
+        if: steps.machine.outputs.run == 'yes'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential python3 gcc-14 g++-14 clang-18
       - name: Install Nix (for gcc 16)
+        if: steps.machine.outputs.run == 'yes'
         uses: DeterminateSystems/nix-installer-action@main
         with:
           extra-conf: |
             extra-experimental-features = nix-command flakes
       - name: gcc 16 from nixpkgs nixos-26.05
+        if: steps.machine.outputs.run == 'yes'
         run: |
           gcc16=$(scripts/nix_retry.sh nix build --no-link --print-out-paths 'github:NixOS/nixpkgs/nixos-26.05#gcc16^out')
           echo "GCC16=$gcc16/bin/gcc" >> "$GITHUB_ENV"
           echo "NIX_HARDENING_ENABLE=" >> "$GITHUB_ENV"
       - name: The study (the runner's gcc 13, gcc 14, clang 18 and gcc 16)
-        run: |
-          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|L[123]'
-          make cfast_tune CFAST_TUNE_ARGS="--cc gcc13=gcc-13 --cc gcc14=gcc-14 --cc gcc16=$GCC16 --cc clang18=clang-18 --cpu 1 $TUNE_ARGS"
+        if: steps.machine.outputs.run == 'yes'
+        run: make cfast_tune CFAST_TUNE_ARGS="--cc gcc13=gcc-13 --cc gcc14=gcc-14 --cc gcc16=$GCC16 --cc clang18=clang-18 --cpu 1 $TUNE_ARGS"
       - name: The report, in the job's summary
-        if: always()
+        if: always() && steps.machine.outputs.run == 'yes'
         run: test -f build/tune/tune.md && cat build/tune/tune.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the report and every build's times
-        if: always()
+        if: always() && steps.machine.outputs.run == 'yes'
         uses: actions/upload-artifact@v6
         with:
-          name: cfast-tune
+          name: cfast-tune-${{ matrix.try }}
           path: |
             build/tune/tune.md
             build/tune/tune.json
