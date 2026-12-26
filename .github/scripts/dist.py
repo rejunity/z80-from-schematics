@@ -1275,19 +1275,24 @@ def bench_run(d, out, chart, said):
 
 
 def cfast_bench(src, out):
-    """The C model's speed, measured twice by scripts/cfast_bench.py: ci.yml's latest cfast-bench artifact
-    (<src>/cfast-bench/), on whichever CPU GitHub gave that run, and the repository's reference run
-    (cfast/bench/ref/, make cfast_bench_ref), on a machine that stays the same. A tab each, named by its
-    CPU, with its chart -- <out>/cfast-bench.svg and cfast-bench-ref.svg, fixed addresses, which
-    cfast/BENCHMARK.md shows -- and its table. '' when there is neither."""
+    """The C model's speed, measured three times by scripts/cfast_bench.py: ci.yml's latest cfast-bench
+    artifact (<src>/cfast-bench/), on whichever CPU GitHub gave that run; macos.yml's latest
+    cfast-bench-macos (<src>/cfast-bench-macos/), on GitHub's Apple silicon with Apple's clang; and the
+    repository's reference run (cfast/bench/ref/, make cfast_bench_ref), on a machine that stays the same.
+    A tab each, named by its CPU, with its chart -- <out>/cfast-bench.svg, cfast-bench-macos.svg and
+    cfast-bench-ref.svg, fixed addresses, which cfast/BENCHMARK.md shows -- and its table. '' when there
+    is none of them."""
     e = html.escape
 
-    def ci_said(b, commit):
+    def ci_said(b, commit, workflow='ci.yml', more='Every push measures again, on one of several CPUs.'):
         m = b['machine']
-        run = (f'<a href="{SERVER}/{REPO}/actions/runs/{m["run"]}">ci.yml run</a>' if m.get('run') else 'ci.yml run')
+        run = (f'<a href="{SERVER}/{REPO}/actions/runs/{m["run"]}">{workflow} run</a>' if m.get('run') else f'{workflow} run')
         return (f"<strong>{e(m.get('cpu', ''))}</strong>: the CPU GitHub gave the latest {run} on "
-                f"{e(m.get('ref') or 'main')}{' @ ' + commit if commit else ''}, {e(m.get('date', ''))}. "
-                f"Every push measures again, on one of several CPUs.")
+                f"{e(m.get('ref') or 'main')}{' @ ' + commit if commit else ''}, {e(m.get('date', ''))}. {more}")
+
+    def mac_said(b, commit):
+        return ci_said(b, commit, 'macos.yml', "A virtual machine, and no run is held to one core there: "
+                       "its numbers move more from run to run. Every push to main that changes code measures again.")
 
     def ref_said(b, commit):
         m = b['machine']
@@ -1295,7 +1300,8 @@ def cfast_bench(src, out):
                 f"(make cfast_bench_ref){' at ' + commit if commit else ''}, {e(m.get('date', ''))}.")
 
     runs = [(key, label, r) for key, label, r in (
-        ('ci', "GitHub's runner", bench_run(os.path.join(src, 'cfast-bench'), out, 'cfast-bench.svg', ci_said)),
+        ('ci', "GitHub's Linux runner", bench_run(os.path.join(src, 'cfast-bench'), out, 'cfast-bench.svg', ci_said)),
+        ('mac', "GitHub's macOS runner", bench_run(os.path.join(src, 'cfast-bench-macos'), out, 'cfast-bench-macos.svg', mac_said)),
         ('ref', 'Reference machine', bench_run(BENCH_REF, out, 'cfast-bench-ref.svg', ref_said))) if r]
     if not runs:
         return ''
