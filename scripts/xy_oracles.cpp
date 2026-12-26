@@ -275,7 +275,7 @@ static out_t run_redcode(const case_t *t, long target) {
     Z80_AF(cpu) = t->af; Z80_BC(cpu) = t->bc; Z80_DE(cpu) = t->de; Z80_HL(cpu) = t->hl;
     Z80_AF_(cpu) = t->af2; Z80_BC_(cpu) = t->bc2; Z80_DE_(cpu) = t->de2; Z80_HL_(cpu) = t->hl2;
     Z80_IX(cpu) = t->ix; Z80_IY(cpu) = t->iy; Z80_SP(cpu) = t->sp; Z80_PC(cpu) = t->pc;
-    Z80_WZ(cpu) = t->wz; cpu.i = t->i; cpu.r = t->r; cpu.r7 = t->r;
+    Z80_WZ(cpu) = t->wz; cpu.i = t->i; z80_set_r(&cpu, t->r);
     cpu.iff1 = t->iff1; cpu.iff2 = t->iff2; cpu.im = t->im; cpu.halt_line = t->halted; cpu.q = 0;
     cpu.cycles = 0;
     /* z80_execute stops between a prefix and its opcode once the budget is
@@ -283,7 +283,7 @@ static out_t run_redcode(const case_t *t, long target) {
     z80_execute(&cpu, (zusize)(target < 1 ? 1 : target));
     out_t o = { Z80_AF(cpu), Z80_BC(cpu), Z80_DE(cpu), Z80_HL(cpu), Z80_AF_(cpu), Z80_BC_(cpu),
                 Z80_DE_(cpu), Z80_HL_(cpu), Z80_IX(cpu), Z80_IY(cpu), Z80_SP(cpu), Z80_PC(cpu),
-                Z80_WZ(cpu), cpu.i, (uint8_t)((cpu.r & 0x7F) | (cpu.r7 & 0x80)), (long)cpu.cycles,
+                Z80_WZ(cpu), cpu.i, z80_r(&cpu), (long)cpu.cycles,
                 cpu.iff1, cpu.iff2, cpu.im, (uint8_t)(cpu.halt_line ? 1 : 0) };
     return o;
 }

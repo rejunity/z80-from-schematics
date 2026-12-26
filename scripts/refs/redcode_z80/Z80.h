@@ -88,6 +88,10 @@
 
 #define Z80_MINIMUM_CYCLES_PER_STEP 4
 
+/** @brief Opcode of the <tt>call WORD</tt> instruction in the Z80 ISA. */
+
+#define Z80_CALL_WORD 0xCD
+
 /** @brief Opcode of the @c halt instruction in the Z80 ISA. */
 
 #define Z80_HALT 0x76
@@ -108,6 +112,10 @@
 /** @brief Opcode of the @c ret instruction in the Z80 ISA. */
 
 #define Z80_RET 0xC9
+
+/** @brief Same as <tt>@ref Z80_HOOK</tt>. */
+
+#define Z80_TRAP Z80_HOOK
 
 #define Z80_SF 128 /**< @brief Bitmask of the Z80 S flag.   */
 #define Z80_ZF  64 /**< @brief Bitmask of the Z80 Z flag.   */
@@ -453,7 +461,7 @@ struct Z80 {
 
 	zuint8 im;
 
-	/** @brief Requests pending to be responded. */
+	/** @brief Requests pending to be serviced. */
 
 	zuint8 request;
 
@@ -522,17 +530,27 @@ struct Z80 {
 
 #define Z80_OPTION_YQ 32
 
+/** @brief <tt>@ref Z80::options</tt> bitmask that selects the behavior B of
+  * YF and XF in the emulation of the @c ccf and @c scf instructions. */
+
+#define Z80_OPTION_XCF_B (32 | 8)
+
+/** @brief <tt>@ref Z80::options</tt> bitmask that selects the behavior C of
+  * YF and XF in the emulation of the @c ccf and @c scf instructions. */
+
+#define Z80_OPTION_XCF_C 32
+
 /** @brief <tt>@ref Z80::options</tt> bitmask that enables full emulation of the
   * Zilog NMOS models. */
 
 #define Z80_MODEL_ZILOG_NMOS \
-	(Z80_OPTION_LD_A_IR_BUG | Z80_OPTION_XQ | Z80_OPTION_YQ)
+	(Z80_OPTION_LD_A_IR_BUG | Z80_OPTION_XCF_B)
 
 /** @brief <tt>@ref Z80::options</tt> bitmask that enables full emulation of the
   * Zilog CMOS models. */
 
 #define Z80_MODEL_ZILOG_CMOS \
-	(Z80_OPTION_OUT_VC_255 | Z80_OPTION_XQ | Z80_OPTION_YQ)
+	(Z80_OPTION_OUT_VC_255 | Z80_OPTION_XCF_B)
 
 /** @brief <tt>@ref Z80::options</tt> bitmask that enables full emulation of the
   * NEC NMOS models. */
@@ -544,7 +562,7 @@ struct Z80 {
   * ST CMOS models. */
 
 #define Z80_MODEL_ST_CMOS \
-	(Z80_OPTION_OUT_VC_255 | Z80_OPTION_LD_A_IR_BUG | Z80_OPTION_YQ)
+	(Z80_OPTION_OUT_VC_255 | Z80_OPTION_LD_A_IR_BUG | Z80_OPTION_XCF_C)
 
 /** @brief <tt>@ref Z80::request</tt> bitmask that prevents the NMI signal from
   * being accepted. */
@@ -856,6 +874,19 @@ static Z_ALWAYS_INLINE void z80_break(Z80 *self)
 	{self->cycle_limit = 0;}
 
 
+/** @brief Sends a WAIT signal to a <tt>@ref Z80</tt>.
+  *
+  * This function should only be used inside callback functions. It adds the
+  * given number of clock @p cycles to <tt>@ref Z80::cycles</tt>, thus
+  * lengthening the ongoing emulation step.
+  *
+  * @param self Pointer to the object on which the function is called.
+  * @param cycles Duration of the WAIT signal, in clock cycles. */
+
+static Z_ALWAYS_INLINE void z80_wait(Z80 *self, zusize cycles)
+	{self->cycles += cycles;}
+
+
 /** @brief Gets the full value of the R register of a <tt>@ref Z80</tt>.
   *
   * @param self Pointer to the object on which the function is called.
@@ -863,6 +894,15 @@ static Z_ALWAYS_INLINE void z80_break(Z80 *self)
 
 static Z_ALWAYS_INLINE zuint8 z80_r(Z80 const *self)
 	{return (self->r & 127) | (self->r7 & 128);}
+
+
+/** @brief Sets the value of the R register of a <tt>@ref Z80</tt>.
+  *
+  * @param self Pointer to the object on which the function is called.
+  * @param value The value to be set. */
+
+static Z_ALWAYS_INLINE void z80_set_r(Z80 *self, zuint8 value)
+	{self->r7 = self->r = value;}
 
 
 /** @brief Obtains the refresh address of the M1 cycle being executed by a
@@ -914,19 +954,6 @@ static Z_ALWAYS_INLINE zuint8 z80_out_cycle(Z80 const *self)
 		+ /* outi / outd / otir / otdr : 4+5+3 */
 		((self->data.uint8_array[1] >> 7) << 2));
 	}
-
-
-/** @brief Sends a WAIT signal to a <tt>@ref Z80</tt>.
-  *
-  * This function should only be used inside callback functions. It adds the
-  * given number of clock @p cycles to <tt>@ref Z80::cycles</tt>, thus
-  * lengthening the ongoing emulation step.
-  *
-  * @param self Pointer to the object on which the function is called.
-  * @param cycles Duration of the WAIT signal, in clock cycles. */
-
-static Z_ALWAYS_INLINE void z80_wait(Z80 *self, zusize cycles)
-	{self->cycles += cycles;}
 
 
 Z_EXTERN_C_END
