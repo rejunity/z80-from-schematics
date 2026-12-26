@@ -7,9 +7,11 @@ table) and bench.svg (the same as bars).
 
   scripts/cfast_bench.py [--bin build/bin] [--prog tests/zex/zexdoc.com]
                          [--instr 50000000] [--rounds 5] [--cpu N]
-                         [--out build/bench]
+                         [--cc CC] [--flags "-O3 ..."] [--out build/bench]
 
-make cfast_bench builds every emulator and runs this (cfast/BENCHMARK.md).
+make cfast_bench builds every emulator the way it runs fastest
+(cfast/bench/settings.mk) and runs this (cfast/BENCHMARK.md); --cc and
+--flags say what with, for the table's footnote.
 Every emulator must run all the instructions, and their T-states must
 agree within 0.5 % (floooh/chips and redcode count a prefix's end their
 own way, which moves them by about 0.1 %): else it exits 1."""
@@ -73,9 +75,9 @@ def cpu_name():
     return name or platform.processor() or platform.machine()
 
 
-def machine():
+def machine(cc=None):
     cpu = cpu_name()
-    cc = subprocess.run([os.environ.get("CC", "cc"), "--version"], capture_output=True, text=True).stdout.split("\n")[0]
+    cc = subprocess.run([cc or os.environ.get("CC", "cc"), "--version"], capture_output=True, text=True).stdout.split("\n")[0]
     where = (f"GitHub Actions ({os.environ.get('ImageOS', os.environ.get('RUNNER_OS', ''))})"
              if os.environ.get("GITHUB_ACTIONS") else platform.node())
     git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True).stdout.strip()
@@ -86,7 +88,21 @@ def machine():
             "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
 
 
-PAD_MD = ", jumps padded off 32-byte boundaries"
+def padded(flags):
+    return "branches-within-32B-boundaries" in flags
+
+
+def built_with(flags):
+    """the flags in words: -O3 -flto, jumps padded off 32-byte boundaries, no PIE"""
+    w = " ".join(f for f in flags.split() if not padded(f) and f not in ("-fno-pie", "-no-pie"))
+    return ", ".join(x for x in (w, "jumps padded off 32-byte boundaries" if padded(flags) else "",
+                                 "no PIE" if "-no-pie" in flags.split() else "") if x)
+
+
+def compiler_short(line):
+    """gcc 16.2.0 of the first line of gcc --version"""
+    v = re.search(r"\d+\.\d+(\.\d+)?", line)
+    return line.split(" (")[0].split(" version")[0] + (" " + v.group(0) if v else "")
 
 
 def markdown(res, m, a):
@@ -99,7 +115,7 @@ def markdown(res, m, a):
                     f"{r['minstr'] / base['minstr']:.2f}× |")
     rows += ["", f"The first {a.instr:,} instructions of ZEXDOC, the best of {a.rounds} rounds of each "
                  f"emulator's CPU time{'' if a.cpu is None else f' (on CPU {a.cpu})'}; Z80 clock: the T-states "
-                 f"it emulates a second. {m['cpu']}, {m['compiler']}, -O2{PAD_MD if a.jcc_pad else ''}; {m['where']}, "
+                 f"it emulates a second. {m['cpu']}, {m['compiler']}, {built_with(a.flags)}; {m['where']}, "
                  f"commit {m['commit']}, {m['date']}.", ""]
     rows += [f"- **{r['name']}**: {r['about']}" for r in res]
     return "\n".join(rows) + "\n"
@@ -118,7 +134,8 @@ def svg(res, m, a):
          f"<rect width='{W}' height='{H}' fill='white'/>",
          f"<text x='16' y='24' font-size='15' font-weight='bold' fill='#111'>C Z80 emulators on ZEXDOC: "
          f"million instructions a second</text>",
-         f"<text x='16' y='42' font-size='11.5' fill='#555'>{e(m['cpu'])}, {e(m['compiler'].split(' (')[0])} -O2{' (JCC-padded)' if a.jcc_pad else ''}; "
+         f"<text x='16' y='42' font-size='11.5' fill='#555'>{e(m['cpu'])}, {e(compiler_short(m['compiler']))} "
+         f"{e(' '.join(f for f in a.flags.split() if f in ('-O2', '-O3', '-flto')))}{' (JCC-padded)' if padded(a.flags) else ''}; "
          f"best of {a.rounds} x {a.instr / 1e6:g}M instructions; Z80 clock in grey; commit {e(m['commit'])}, "
          f"{e(m['date'])}</text>"]
     for k, r in enumerate(res):
@@ -148,8 +165,8 @@ def main():
     ap.add_argument("--rounds", type=int, default=5)
     ap.add_argument("--cpu", type=int, help="pin every run to this CPU (taskset)")
     ap.add_argument("--out", default="build/bench")
-    ap.add_argument("--jcc-pad", action="store_true",
-                    help="say the emulators were built with jumps padded off 32-byte boundaries")
+    ap.add_argument("--cc", help="the compiler the emulators were built with (default $CC, or cc)")
+    ap.add_argument("--flags", default="-O2", help="the flags they were all built with")
     a = ap.parse_args()
     times = {b: [] for _, b, _, _ in EMULATORS}
     seen = {}
@@ -170,10 +187,10 @@ def main():
         res.append({"name": name, "binary": b, "steps": steps, "about": about, "cpu_s": times[b],
                     "best_s": best, "instructions": n, "tstates": t, "final_pc": pc,
                     "minstr": n / best / 1e6, "mhz": t / best / 1e6})
-    m = machine()
+    m = machine(a.cc)
     os.makedirs(a.out, exist_ok=True)
     json.dump({"machine": m, "program": os.path.basename(a.prog), "instructions": a.instr, "rounds": a.rounds,
-               "cpu_pinned": a.cpu, "jcc_pad": a.jcc_pad, "results": res}, open(os.path.join(a.out, "bench.json"), "w"), indent=1)
+               "cpu_pinned": a.cpu, "flags": a.flags, "jcc_pad": padded(a.flags), "results": res}, open(os.path.join(a.out, "bench.json"), "w"), indent=1)
     md = markdown(res, m, a)
     open(os.path.join(a.out, "bench.md"), "w").write(md)
     open(os.path.join(a.out, "bench.svg"), "w").write(svg(res, m, a))

@@ -535,7 +535,24 @@ jobs:
         # scenario, random code under random INT / NMI / WAIT / BUSREQ /
         # RESET (scripts/phase_identity.py)
         run: make cfast_identity
+      - name: Install Nix (for gcc 16)
+        uses: DeterminateSystems/nix-installer-action@main
+        with:
+          extra-conf: |
+            extra-experimental-features = nix-command flakes
+      - name: gcc 16 from nixpkgs nixos-26.05, the benchmark's compiler
+        # cfast/bench/settings.mk: of gcc 12 to 16 and clang 18 and 21, gcc
+        # 16 builds rz80's code and the other emulators fastest; the runner's
+        # own are gcc 12 to 14. Not on PATH: the steps above keep the
+        # runner's cc. NIX_HARDENING_ENABLE: none of the hardening flags
+        # nixpkgs' compiler wrapper adds by itself.
+        run: |
+          gcc16=$(scripts/nix_retry.sh nix build --no-link --print-out-paths 'github:NixOS/nixpkgs/nixos-26.05#gcc16^out')
+          "$gcc16/bin/gcc" --version | head -1
+          echo "BENCH_CC=$gcc16/bin/gcc" >> "$GITHUB_ENV"
+          echo "NIX_HARDENING_ENABLE=" >> "$GITHUB_ENV"
       - name: Build every emulator and run them on ZEXDOC
+        # each the way it runs fastest (cfast/bench/settings.mk).
         # scripts/cfast_bench.py: 50M instructions each, the best of 5
         # interleaved rounds of CPU time, every run on CPU 1 alone. Fails if
         # an emulator stops early or runs other instructions than the model.
