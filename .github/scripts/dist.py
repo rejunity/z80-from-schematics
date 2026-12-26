@@ -33,6 +33,7 @@ site and summary.
 import fnmatch
 import glob
 import html
+import importlib.util
 import json
 import os
 import re
@@ -1236,18 +1237,34 @@ def cpu_short(name):
     return re.sub(r'\s+', ' ', name).strip()
 
 
+def bench_svg(b):
+    """The chart of a bench.json as scripts/cfast_bench.py draws it today, or None when it cannot. A run's
+    own bench.svg is as old as the run: a change to the chart would wait for every machine's next run."""
+    try:
+        spec = importlib.util.spec_from_file_location('cfast_bench', os.path.join(BENCH_REF, '..', '..', '..', 'scripts', 'cfast_bench.py'))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.svg(b['results'], b['machine'], mod.run_of(b))
+    except Exception as err:
+        print(f"dist.py: scripts/cfast_bench.py did not draw a chart ({err!r}): the run's own bench.svg is used", file=sys.stderr)
+        return None
+
+
 def bench_run(d, out, chart, said):
     """One run of scripts/cfast_bench.py (bench.json and bench.svg in d): (its bench.json, its CPU in short, its
-    chart -- copied to <out>/<chart> -- and table), or None when there is none. said(b) is the sentence
-    over the chart."""
+    chart -- drawn again from bench.json to <out>/<chart>, or bench.svg copied -- and table), or None when
+    there is none. said(b) is the sentence over the chart."""
     if not os.path.isfile(os.path.join(d, 'bench.json')):
         return None
     e = html.escape
     b = json.load(open(os.path.join(d, 'bench.json')))
     m, res = b['machine'], b['results']
-    fig = ''
-    if os.path.isfile(os.path.join(d, 'bench.svg')):
+    fig, drawn = '', bench_svg(b)
+    if drawn:
+        open(os.path.join(out, chart), 'w').write(drawn)
+    elif os.path.isfile(os.path.join(d, 'bench.svg')):
         shutil.copy(os.path.join(d, 'bench.svg'), os.path.join(out, chart))
+    if os.path.isfile(os.path.join(out, chart)):
         fig = (f'<div class="figs"><figure><img src="{chart}"{img_wh(os.path.join(out, chart))} '
                f'alt="ZEXDOC million instructions a second, per emulator, on {e(cpu_short(m.get("cpu", "")))}" loading="lazy"></figure></div>')
     base = next((r for r in res if r['binary'] == 'zexfast'), res[0])
