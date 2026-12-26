@@ -3,7 +3,8 @@
 emulators on the same ZEXDOC instructions: the best of several interleaved
 rounds of each (the process's CPU time), as ZEXDOC instructions a second
 and the Z80 clock each would keep. Writes bench.json, bench.md (a Markdown
-table) and bench.svg (the same as bars).
+table) and bench.svg (bars: cfast's z80f_run and the four other emulators;
+z80f_tick and the reference model are in the table only).
 
   scripts/cfast_bench.py [--bin build/bin] [--layouts "lto-pad-nopie ..."]
                          [--prog tests/zex/zexdoc.com]
@@ -11,6 +12,8 @@ table) and bench.svg (the same as bars).
                          [--pick-rounds 2] [--pick-seconds 1.0]
                          [--cc CC] [--flags "-O3"] [--where TEXT]
                          [--out build/bench]
+  scripts/cfast_bench.py --redraw --out DIR     bench.md and bench.svg again
+                                                from DIR/bench.json
 
 make cfast_bench builds every emulator with its own fast options in every
 layout the compiler can make (cfast/bench/settings.mk: with or without
@@ -52,6 +55,9 @@ EMULATORS = [
 ]
 REFERENCE = "zexrunner"       # its T-states are the stream every other must match
 BASE = "zexfast"              # the column "against cfast"
+# the chart leaves these out, the table has them: cfast is fastest as z80f_run, and the model is
+# what it is generated from, so their two short bars say little next to the other emulators'
+NOT_CHARTED = ("zexrunner_fast", "zexrunner")
 
 
 def run(exe, prog, n, cpu):
@@ -172,8 +178,9 @@ def markdown(res, m, a):
 
 
 def svg(res, m, a):
-    """the table as bars: Minstr/s, coloured by what the caller steps"""
+    """the table as bars, less NOT_CHARTED: Minstr/s, coloured by what the caller steps"""
     colour = {"half clock": "#1f55c0", "clock": "#2a9d8f", "instruction": "#8a8f98"}
+    res = [r for r in res if r["binary"] not in NOT_CHARTED]
     W, left, top, row = 780, 176, 69, 30
     H = top + row * len(res) + 46
     top_v = max(r["minstr"] for r in res)
@@ -222,7 +229,16 @@ def main():
                     "each, named of lto/nolto, pad/nopad, pie/nopie (none: the binaries are in --bin itself)")
     ap.add_argument("--pick-rounds", type=int, default=2, help="runs of each layout to choose the fastest by")
     ap.add_argument("--pick-seconds", type=float, default=1.0, help="about how long one of those runs takes")
+    ap.add_argument("--redraw", action="store_true", help="measure nothing: write bench.md and bench.svg again "
+                    "from the bench.json in --out")
     a = ap.parse_args()
+    if a.redraw:
+        b = json.load(open(os.path.join(a.out, "bench.json")))
+        a.instr, a.rounds, a.cpu, a.flags = b["instructions"], b["rounds"], b["cpu_pinned"], b["flags"]
+        a.layout_list = b["layouts"]
+        open(os.path.join(a.out, "bench.md"), "w").write(markdown(b["results"], b["machine"], a))
+        open(os.path.join(a.out, "bench.svg"), "w").write(svg(b["results"], b["machine"], a))
+        return 0
     a.layout_list = a.layouts.split()
     chosen = pick(a, a.layout_list) if a.layout_list else {b: ("", {}, 0) for _, b, _, _ in EMULATORS}
     times = {b: [] for _, b, _, _ in EMULATORS}
