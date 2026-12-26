@@ -1,0 +1,60 @@
+name: Benchmark settings study
+
+# make cfast_tune on GitHub's runner: the build each emulator of make
+# cfast_bench runs fastest with (scripts/cfast_tune.py), on the machine whose
+# numbers the site shows. Started by hand; it decides nothing by itself:
+# cfast/bench/settings.mk holds the settings, this is how to check them.
+on:
+  workflow_dispatch:
+    inputs:
+      args:
+        description: more arguments for scripts/cfast_tune.py (--only redcode, --pgo, --rounds 5)
+        default: ''
+  push:
+    branches: [bench-fastest-settings]
+    paths: ['.github/workflows/bench-tune.yml']
+
+concurrency:
+  group: bench-tune-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tune:
+    name: Every emulator in every build (make cfast_tune)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      TUNE_ARGS: ${{ inputs.args }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install C toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential python3 gcc-14 g++-14 clang-18
+      - name: Install Nix (for gcc 16)
+        uses: DeterminateSystems/nix-installer-action@main
+        with:
+          extra-conf: |
+            extra-experimental-features = nix-command flakes
+      - name: gcc 16 from nixpkgs nixos-26.05
+        run: |
+          gcc16=$(scripts/nix_retry.sh nix build --no-link --print-out-paths 'github:NixOS/nixpkgs/nixos-26.05#gcc16^out')
+          echo "GCC16=$gcc16/bin/gcc" >> "$GITHUB_ENV"
+          echo "NIX_HARDENING_ENABLE=" >> "$GITHUB_ENV"
+      - name: The study (the runner's gcc 13, gcc 14, clang 18 and gcc 16)
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|L[123]'
+          make cfast_tune CFAST_TUNE_ARGS="--cc gcc13=gcc-13 --cc gcc14=gcc-14 --cc gcc16=$GCC16 --cc clang18=clang-18 --cpu 1 $TUNE_ARGS"
+      - name: The report, in the job's summary
+        if: always()
+        run: test -f build/tune/tune.md && cat build/tune/tune.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the report and every build's times
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: cfast-tune
+          path: |
+            build/tune/tune.md
+            build/tune/tune.json
+          retention-days: 90
