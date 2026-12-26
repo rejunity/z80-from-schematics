@@ -198,8 +198,7 @@ int main(int argc, char** argv) {
         Z80_SP(cpu)  = tin.sp;  Z80_PC(cpu)  = tin.pc;
         Z80_WZ(cpu)  = tin.memptr;
         cpu.i        = tin.i;
-        cpu.r        = tin.r;
-        cpu.r7       = tin.r;        /* preserve R7 across z80_execute */
+        z80_set_r(&cpu, tin.r);
         cpu.iff1     = tin.iff1;
         cpu.iff2     = tin.iff2;
         cpu.im       = tin.im;
@@ -254,10 +253,7 @@ int main(int argc, char** argv) {
         CHK("PC",   texp.pc,  Z80_PC(cpu),  "%04x");
         CHK("WZ",   texp.memptr, Z80_WZ(cpu), "%04x");
         CHK("I",    texp.i,   cpu.i,        "%02x");
-        /* Reconstruct full R = (r & 0x7F) | (r7 & 0x80) per redcode's
-         * internal convention (z80_r() in Z80.c). */
-        uint8_t r_full = (uint8_t)((cpu.r & 0x7F) | (cpu.r7 & 0x80));
-        CHK("R",    texp.r,   r_full,       "%02x");
+        CHK("R",    texp.r,   z80_r(&cpu),  "%02x");
         CHK("IFF1", texp.iff1, cpu.iff1,    "%u");
         CHK("IFF2", texp.iff2, cpu.iff2,    "%u");
         CHK("IM",   texp.im,  cpu.im,       "%u");

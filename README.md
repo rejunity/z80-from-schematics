@@ -81,6 +81,7 @@ interactive controls (Enter, Backspace, Ctrl-C / Ctrl-Space = BREAK, Ctrl-\\ = e
     make phase_identity  # every pin of every phase against PHASE_REF=<rev> (a model change)
     make cfast_identity  # cfast phase by phase against the C model    (~2 min)
     make cfast_bench     # cfast against four other C emulators on ZEXDOC (cfast/BENCHMARK.md)
+    make cfast_tune      # the build each of them runs fastest with    (~15 min a compiler)
     make silicon_cycles  # per-opcode T-state check vs real KC85 silicon (sigrok)
     make silicon_async   # real CPU clock + sub-T-state pin offsets from 20 MHz capture
     make halt2int        # INT-to-INTA delay at ten points of a HALT, against the die's

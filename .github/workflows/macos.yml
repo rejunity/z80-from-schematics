@@ -42,7 +42,8 @@ jobs:
         run: make cfast_single_identity
       - name: Every emulator on ZEXDOC, on Apple silicon (make cfast_bench)
         # no CPU pinning (macOS has no taskset); the table goes to the
-        # job's summary only -- the site's chart takes ci.yml's Linux runs
+        # job's summary only -- the site's chart takes ci.yml's Linux runs.
+        # BENCH_CC=cc: Apple's clang, whatever gcc Homebrew has put beside it
         run: |
-          make cfast_bench CFAST_BENCH_ARGS="--rounds 5"
+          make -j3 cfast_bench BENCH_CC=cc CFAST_BENCH_ARGS="--rounds 5"
           cat build/bench/bench.md >> "$GITHUB_STEP_SUMMARY"
