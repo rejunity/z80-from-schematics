@@ -1,9 +1,12 @@
 name: Benchmark settings study
 
-# make cfast_tune on GitHub's runner: the build each emulator of make
-# cfast_bench runs fastest with (scripts/cfast_tune.py), on the machine whose
-# numbers the site shows. Started by hand; it decides nothing by itself:
-# cfast/bench/settings.mk holds the settings, this is how to check them.
+# make cfast_tune on GitHub's runners: the build each emulator of make
+# cfast_bench runs fastest with (scripts/cfast_tune.py), on the machines
+# whose numbers the site shows. Started by hand, about an hour; it decides
+# nothing by itself: cfast/bench/settings.mk holds the settings, this is how
+# to check them. GitHub hands a job one of several CPUs (EPYC 7763, EPYC
+# 9V45 and Xeon 6975P-C in December 2026): ask several runners for the one
+# wanted, and those with another stop in their first step.
 on:
   workflow_dispatch:
     inputs:
@@ -16,9 +19,6 @@ on:
       tries:
         description: how many runners to ask for, as a list; GitHub hands out several CPU models
         default: '[1]'
-  push:
-    branches: [bench-fastest-settings]
-    paths: ['.github/workflows/bench-tune.yml']
 
 concurrency:
   group: bench-tune-${{ github.ref }}
@@ -32,11 +32,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        try: ${{ fromJSON(inputs.tries || '[1, 2, 3, 4, 5]') }}
+        try: ${{ fromJSON(inputs.tries) }}
     env:
       TUNE_ARGS: ${{ inputs.args }}
-      # the push on this branch: the AMD runners, the first study ran on an Intel one
-      TUNE_CPU: ${{ inputs.cpu || (github.event_name == 'push' && 'EPYC') || '' }}
+      TUNE_CPU: ${{ inputs.cpu }}
     steps:
       - name: Which machine
         id: machine

@@ -38,15 +38,31 @@ endif
 bench_try = $(shell mkdir -p $(BUILD) && echo 'int main(void){return 0;}' | \
   $(BENCH_CC) $(1) -Werror -x c - -o $(BUILD)/.bench_try 2>&1 | grep -q . || echo '$(1)')
 bench_comma := ,
-# jumps padded off 32-byte boundaries (the Makefile's JCC_PAD, which is
-# $(CC)'s): clang's option, else GNU as's, else none; JCC_PAD= for none
+
+# The layouts. Every emulator is built with -O3 in each combination of these
+# three that $(BENCH_CC) can make, and scripts/cfast_bench.py measures the
+# one that runs it fastest on the machine at hand:
+#   lto / nolto      -flto
+#   pad / nopad      jumps padded off 32-byte boundaries (the Makefile's
+#                    JCC_PAD, which is $(CC)'s): clang's option, else GNU
+#                    as's; JCC_PAD= for none
+#   nopie / pie      -fno-pie -no-pie
+# The compiler is asked only when a benchmark binary is a goal.
+BENCH_BIN := $(BIN)/bench
+BENCH_O   := -O3
+ifneq ($(filter cfast_bench $(BENCH_BIN)/%,$(MAKECMDGOALS)),)
+# =auto: the same code, its parts compiled side by side (gcc; clang has no such)
+BENCH_LTO   := $(or $(call bench_try,-flto=auto),$(call bench_try,-flto))
 ifeq ($(origin JCC_PAD),file)
-bench_pad = $(or $(call bench_try,-mbranches-within-32B-boundaries),$(call bench_try,-Wa$(bench_comma)-mbranches-within-32B-boundaries))
+BENCH_PAD   := $(or $(call bench_try,-mbranches-within-32B-boundaries),$(call bench_try,-Wa$(bench_comma)-mbranches-within-32B-boundaries))
 else
-bench_pad = $(JCC_PAD)
+BENCH_PAD   := $(JCC_PAD)
 endif
-# probed when a benchmark binary is first built, and once
-BENCH_OPT = $(eval BENCH_OPT := -O3 $(call bench_try,-flto) $(bench_pad) $(call bench_try,-fno-pie -no-pie))$(BENCH_OPT)
+BENCH_NOPIE := $(call bench_try,-fno-pie -no-pie)
+endif
+BENCH_LAYOUTS := $(foreach l,$(if $(BENCH_LTO),lto) nolto,$(foreach p,$(if $(BENCH_PAD),pad) nopad,$(foreach e,$(if $(BENCH_NOPIE),nopie) pie,$(l)-$(p)-$(e))))
+# $(call bench_flags,LAYOUT): its compiler flags
+bench_flags = $(BENCH_O) $(if $(findstring nolto,$(1)),,$(BENCH_LTO)) $(if $(findstring nopad,$(1)),,$(BENCH_PAD)) $(if $(findstring nopie,$(1)),$(BENCH_NOPIE))
 
 # suzukiplan: every option of its README that takes work out of an
 # instruction (gcc 16, -O3: 71 -> 136 Minstr/s): no debug messages, break

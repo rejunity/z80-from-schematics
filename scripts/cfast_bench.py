@@ -5,13 +5,20 @@ rounds of each (the process's CPU time), as ZEXDOC instructions a second
 and the Z80 clock each would keep. Writes bench.json, bench.md (a Markdown
 table) and bench.svg (the same as bars).
 
-  scripts/cfast_bench.py [--bin build/bin] [--prog tests/zex/zexdoc.com]
+  scripts/cfast_bench.py [--bin build/bin] [--layouts "lto-pad-nopie ..."]
+                         [--prog tests/zex/zexdoc.com]
                          [--instr 50000000] [--rounds 5] [--cpu N]
-                         [--cc CC] [--flags "-O3 ..."] [--out build/bench]
+                         [--pick-rounds 2] [--pick-seconds 1.0]
+                         [--cc CC] [--flags "-O3"] [--out build/bench]
 
-make cfast_bench builds every emulator the way it runs fastest
-(cfast/bench/settings.mk) and runs this (cfast/BENCHMARK.md); --cc and
---flags say what with, for the table's footnote.
+make cfast_bench builds every emulator with its own fast options in every
+layout the compiler can make (cfast/bench/settings.mk: with or without
+-flto, padded jumps, PIE; one directory of --bin each) and runs this
+(cfast/BENCHMARK.md). Which layout runs an emulator fastest depends on the
+CPU, and by more than the layouts differ on average, so each emulator's
+layouts are timed first (--pick-rounds interleaved runs of about
+--pick-seconds each) and the fastest is the one measured. --cc and --flags
+say what all were built with, for the table's footnote.
 Every emulator must run all the instructions, and their T-states must
 agree within 0.5 % (floooh/chips and redcode count a prefix's end their
 own way, which moves them by about 0.1 %): else it exits 1."""
@@ -88,15 +95,46 @@ def machine(cc=None):
             "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
 
 
-def padded(flags):
-    return "branches-within-32B-boundaries" in flags
+def layout_words(layout, flags):
+    """a layout in words: -O3 -flto, padded jumps, no PIE of lto-pad-nopie"""
+    k = layout.split("-")
+    return ", ".join(x for x in (flags + (" -flto" if "lto" in k else ""), "padded jumps" if "pad" in k else "",
+                                 "no PIE" if "nopie" in k else "") if x)
 
 
-def built_with(flags):
-    """the flags in words: -O3 -flto, jumps padded off 32-byte boundaries, no PIE"""
-    w = " ".join(f for f in flags.split() if not padded(f) and f not in ("-fno-pie", "-no-pie"))
-    return ", ".join(x for x in (w, "jumps padded off 32-byte boundaries" if padded(flags) else "",
-                                 "no PIE" if "-no-pie" in flags.split() else "") if x)
+def layouts_vary(layouts):
+    """what the layouts differ in, in words: -flto, padded jumps, PIE"""
+    k = {x for l in layouts for x in l.split("-")}
+    v = [w for a, b, w in (("lto", "nolto", "-flto"), ("pad", "nopad", "padded jumps"), ("pie", "nopie", "PIE"))
+         if a in k and b in k]
+    return ", ".join(v)
+
+
+def pick(a, layouts):
+    """{binary: (its fastest layout, {layout: best seconds}, the instructions of a run)}"""
+    chosen = {}
+    for name, b, _, _ in EMULATORS:
+        exe = {l: os.path.join(a.bin, l, b) for l in layouts}
+        if len(layouts) == 1:
+            chosen[b] = (layouts[0], {}, 0)
+            continue
+        # runs of about --pick-seconds, between a fifth of the instructions and all of them
+        t, ni, _, _ = run(exe[layouts[0]], a.prog, a.instr // 5, a.cpu)
+        n = int(min(a.instr, max(a.instr // 5, round(a.pick_seconds * ni / t / 1e6) * 1e6)))
+        times, seen = {l: [] for l in layouts}, {}
+        for _ in range(a.pick_rounds):
+            for l in layouts:           # interleaved, as the rounds below
+                cpu_s, ni, ts, pc = run(exe[l], a.prog, n, a.cpu)
+                times[l].append(cpu_s)
+                seen[l] = (ni, ts, pc)
+        if len(set(seen.values())) != 1:
+            sys.exit(f"cfast_bench: the builds of {b} do not run the same: {seen}")
+        best = {l: min(v) for l, v in times.items()}
+        fastest = min(best, key=best.get)
+        chosen[b] = (fastest, best, n)
+        print(f"cfast_bench: {name}: {layout_words(fastest, a.flags)} of {len(layouts)} builds, "
+              f"{n / best[fastest] / 1e6:.1f} Minstr/s (the slowest {n / max(best.values()) / 1e6:.1f})", flush=True)
+    return chosen
 
 
 def compiler_short(line):
@@ -113,18 +151,21 @@ def markdown(res, m, a):
         name = f"**{r['name']}**" if r["binary"] == BASE else r["name"]
         rows.append(f"| {name} | {r['steps']} | {r['minstr']:.1f} | {r['mhz']:.0f} MHz | "
                     f"{r['minstr'] / base['minstr']:.2f}× |")
+    n = len(a.layout_list)
+    how = (f"{a.flags}, each emulator in the fastest of its {n} builds on this machine (with or without "
+           f"{layouts_vary(a.layout_list)}: below)" if n > 1 else layout_words(a.layout_list[0], a.flags) if n else a.flags)
     rows += ["", f"The first {a.instr:,} instructions of ZEXDOC, the best of {a.rounds} rounds of each "
                  f"emulator's CPU time{'' if a.cpu is None else f' (on CPU {a.cpu})'}; Z80 clock: the T-states "
-                 f"it emulates a second. {m['cpu']}, {m['compiler']}, {built_with(a.flags)}; {m['where']}, "
+                 f"it emulates a second. {m['cpu']}, {m['compiler']}, {how}; {m['where']}, "
                  f"commit {m['commit']}, {m['date']}.", ""]
-    rows += [f"- **{r['name']}**: {r['about']}" for r in res]
+    rows += [f"- **{r['name']}**: {r['about']}" + (f"; built {r['build']}" if n > 1 else "") for r in res]
     return "\n".join(rows) + "\n"
 
 
 def svg(res, m, a):
     """the table as bars: Minstr/s, coloured by what the caller steps"""
     colour = {"half clock": "#1f55c0", "clock": "#2a9d8f", "instruction": "#8a8f98"}
-    W, left, top, row = 780, 176, 54, 30
+    W, left, top, row = 780, 176, 69, 30
     H = top + row * len(res) + 46
     top_v = max(r["minstr"] for r in res)
     scale = (W - left - 150) / top_v
@@ -135,9 +176,9 @@ def svg(res, m, a):
          f"<text x='16' y='24' font-size='15' font-weight='bold' fill='#111'>C Z80 emulators on ZEXDOC: "
          f"million instructions a second</text>",
          f"<text x='16' y='42' font-size='11.5' fill='#555'>{e(m['cpu'])}, {e(compiler_short(m['compiler']))} "
-         f"{e(' '.join(f for f in a.flags.split() if f in ('-O2', '-O3', '-flto')))}{' (JCC-padded)' if padded(a.flags) else ''}; "
-         f"best of {a.rounds} x {a.instr / 1e6:g}M instructions; Z80 clock in grey; commit {e(m['commit'])}, "
-         f"{e(m['date'])}</text>"]
+         f"{e(a.flags)}{f', each in the fastest of its {len(a.layout_list)} builds here' if len(a.layout_list) > 1 else ''}</text>",
+         f"<text x='16' y='57' font-size='11.5' fill='#555'>best of {a.rounds} x {a.instr / 1e6:g}M instructions; "
+         f"Z80 clock in grey; commit {e(m['commit'])}, {e(m['date'])}</text>"]
     for k, r in enumerate(res):
         y = top + row * k
         w = max(r["minstr"] * scale, 1)
@@ -167,12 +208,18 @@ def main():
     ap.add_argument("--out", default="build/bench")
     ap.add_argument("--cc", help="the compiler the emulators were built with (default $CC, or cc)")
     ap.add_argument("--flags", default="-O2", help="the flags they were all built with")
+    ap.add_argument("--layouts", default="", help="the directories of --bin that hold one build of every emulator "
+                    "each, named of lto/nolto, pad/nopad, pie/nopie (none: the binaries are in --bin itself)")
+    ap.add_argument("--pick-rounds", type=int, default=2, help="runs of each layout to choose the fastest by")
+    ap.add_argument("--pick-seconds", type=float, default=1.0, help="about how long one of those runs takes")
     a = ap.parse_args()
+    a.layout_list = a.layouts.split()
+    chosen = pick(a, a.layout_list) if a.layout_list else {b: ("", {}, 0) for _, b, _, _ in EMULATORS}
     times = {b: [] for _, b, _, _ in EMULATORS}
     seen = {}
     for k in range(a.rounds):
         for name, b, _, _ in EMULATORS:     # interleaved: a slow moment hits every emulator alike
-            cpu_s, n, t, pc = run(os.path.join(a.bin, b), a.prog, a.instr, a.cpu)
+            cpu_s, n, t, pc = run(os.path.join(a.bin, chosen[b][0], b), a.prog, a.instr, a.cpu)
             times[b].append(cpu_s)
             seen[b] = (n, t, pc)
         print(f"cfast_bench: round {k + 1} of {a.rounds}: "
@@ -184,13 +231,19 @@ def main():
         if abs(t - t_ref) > 0.005 * t_ref:
             sys.exit(f"cfast_bench: {b} ran {t:.0f} T-states, {REFERENCE} {t_ref:.0f}: not the same instructions")
         best = min(times[b])
+        layout, picked, pick_n = chosen[b]
         res.append({"name": name, "binary": b, "steps": steps, "about": about, "cpu_s": times[b],
                     "best_s": best, "instructions": n, "tstates": t, "final_pc": pc,
-                    "minstr": n / best / 1e6, "mhz": t / best / 1e6})
+                    "minstr": n / best / 1e6, "mhz": t / best / 1e6,
+                    **({"layout": layout, "build": layout_words(layout, a.flags)} if layout else {}),
+                    **({"layouts_minstr": {l: pick_n / v / 1e6 for l, v in picked.items()},
+                        "layouts_instructions": pick_n} if picked else {})})
     m = machine(a.cc)
     os.makedirs(a.out, exist_ok=True)
     json.dump({"machine": m, "program": os.path.basename(a.prog), "instructions": a.instr, "rounds": a.rounds,
-               "cpu_pinned": a.cpu, "flags": a.flags, "jcc_pad": padded(a.flags), "results": res}, open(os.path.join(a.out, "bench.json"), "w"), indent=1)
+               "cpu_pinned": a.cpu, "flags": a.flags, "layouts": a.layout_list,
+               "jcc_pad": any("pad" in r.get("layout", "").split("-") for r in res), "results": res},
+              open(os.path.join(a.out, "bench.json"), "w"), indent=1)
     md = markdown(res, m, a)
     open(os.path.join(a.out, "bench.md"), "w").write(md)
     open(os.path.join(a.out, "bench.svg"), "w").write(svg(res, m, a))

@@ -1248,11 +1248,15 @@ def cfast_bench(src, out):
     run = (f'<a href="{SERVER}/{REPO}/actions/runs/{m["run"]}">ci.yml run</a>' if m.get('run') else 'ci.yml')
     commit = (f'<a href="{SERVER}/{REPO}/commit/{m["commit"]}">{e(m["ref"]) + " @ " if m.get("ref") else ""}'
               f'{e(m["commit"])}</a>') if m.get('commit') else ''
+    ver = re.search(r'\d+\.\d+(\.\d+)?', m.get('compiler', ''))
+    cc = m.get('compiler', '').split(' (')[0].split(' version')[0] + (' ' + ver.group(0) if ver else '')
+    built = (f", each built with {e(cc)} {e(b.get('flags', ''))} in the fastest of its {len(b['layouts'])} builds there"
+             if len(b.get('layouts', [])) > 1 else '')
     return f"""<h2 id="cfast">The C model, for emulators</h2>
 <p class="muted">cfast is the C model generated into a phase engine: every half clock the same pins as the model
 and the RTL (make cfast_identity), at the speed an emulator needs. Here it runs against four other C Z80
 emulators on the same {b['instructions'] / 1e6:g} million ZEXDOC instructions, the best of {b['rounds']}
-rounds of CPU time on GitHub's runner ({e(m.get('cpu', ''))}): the latest {run}{' on ' + commit if commit else ''},
+rounds of CPU time on GitHub's runner ({e(m.get('cpu', ''))}){built}: the latest {run}{' on ' + commit if commit else ''},
 {e(m.get('date', ''))}. Every push runs it; how, and what the columns mean:
 <a href="{SERVER}/{REPO}/blob/{e(ref)}/cfast/BENCHMARK.md">cfast/BENCHMARK.md</a>.</p>
 <div class="figs"><figure><img src="cfast-bench.svg"{img_wh(os.path.join(out, 'cfast-bench.svg'))} alt="ZEXDOC million instructions a second, per emulator"

@@ -30,10 +30,12 @@ the same instruction, T-state and PC as the others is left out, by name.
                         [--pgo] [--out build/tune]
 
 make cfast_tune builds what the emulators include and runs this. It writes
-tune.json (every build's times) and tune.md (per emulator: the build make
-cfast_bench makes now, the fastest, and what each setting is worth). Nothing
-here changes what make cfast_bench builds: cfast/bench/settings.mk does,
-and "now" below is read from it."""
+tune.json (every build's times) and tune.md (per emulator: what make
+cfast_bench measures now, the fastest build, and what each setting is
+worth). "Now" is the fastest of the layouts make cfast_bench chooses from:
+-O3, with or without -flto, padded jumps and PIE, the emulator's options as
+cfast/bench/settings.mk gives them, with the first compiler. Nothing here
+changes what make cfast_bench builds: settings.mk does."""
 import argparse
 import concurrent.futures
 import hashlib
@@ -89,8 +91,8 @@ ENGINES = [
         "FAST_R alone": ["-DZ80_WITH_FAST_R"],
     }, "the oracles' (make lockstep)"),
 ]
-# what make cfast_bench built before this study, as the flag settings below name them
-# what make cfast_bench builds now (BENCH_OPT of cfast/bench/settings.mk), as the flag settings below name it
+# one of the layouts make cfast_bench chooses from (cfast/bench/settings.mk), as the flag settings below
+# name it: the build a run's length is set by, and whose run of the program the others must repeat
 NOW = {"opt": "-O3", "arch": "", "lto": "-flto", "pad": "pad", "pie": "-fno-pie -no-pie", "hard": ""}
 SETTINGS_MK = {"bench_suzukiplan": "BENCH_SUZUKIPLAN", "bench_redcode": "BENCH_REDCODE"}
 
@@ -314,8 +316,9 @@ def main():
                     bs += same([b])
             if not use or not exe:
                 print(f"  no profile-guided build: {err.strip()[-300:]}", flush=True)
-        before = next(b for b in bs if all(b["set"].get(k, "") == v for k, v in was.items()) and not b["set"].get("extra")
-                      and not b["set"].get("pgo"))
+        # what make cfast_bench measures: the fastest of the first compiler's -O3 layouts with these options
+        before = min((b for b in bs if all(b["set"].get(k, "") == was[k] for k in ("cc", "opt", "arch", "hard", "options"))
+                      and not b["set"].get("extra") and not b["set"].get("pgo")), key=lambda b: b["best"])
         doc["engines"][key] = {"name": name, "instructions": n, "now": say(before["set"]), "now_minstr": before["minstr"],
                                "builds": [{"settings": b["set"], "says": say(b["set"]), "args": b["args"], "cpu_s": b["s"],
                                            "minstr": b["minstr"], **({"pgo_gain": b["against"]} if "against" in b else {})}
@@ -355,7 +358,7 @@ def report(doc):
         b = next(b for b in e["builds"] if not b["settings"].get("pgo"))
         o.append(f"| {e['name']} | {e['now_minstr']:.1f} | {b['minstr']:.1f} | {b['minstr'] / e['now_minstr']:.2f} | {b['says']} |")
     for e in doc["engines"].values():
-        o += ["", f"## {e['name']}", "", f"Now (make cfast_bench, with the first compiler): {e['now']}, {e['now_minstr']:.1f} Minstr/s. Runs of {e['instructions'] / 1e6:g}M instructions.", "",
+        o += ["", f"## {e['name']}", "", f"Now (the fastest of make cfast_bench's layouts, with the first compiler): {e['now']}, {e['now_minstr']:.1f} Minstr/s. Runs of {e['instructions'] / 1e6:g}M instructions.", "",
               "| Build | Minstr/s | × now |", "|---|---:|---:|"]
         o += [f"| {b['says']} | {b['minstr']:.1f} | {b['minstr'] / e['now_minstr']:.2f} |" for b in e["builds"][:8]]
         per = {}

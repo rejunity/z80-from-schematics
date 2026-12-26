@@ -814,11 +814,13 @@ cfast_single_identity: cfast_single pinhash
 
 # cfast_bench: cfast's two frames, the reference model and the four other C
 # emulators in scripts/refs/ on the same ZEXDOC instructions, each in the
-# harness of cfast/bench/ and each built the way it runs fastest
-# (cfast/bench/settings.mk: the compiler BENCH_CC, the flags BENCH_OPT, the
-# emulators' own options), apart from the project's own binaries in
-# build/bin/bench/. scripts/cfast_bench.py writes build/bench/bench.{md,json,svg}.
-# CI runs it on every push (job cfast-bench).
+# harness of cfast/bench/ and each built the way it runs fastest on this
+# machine (cfast/bench/settings.mk): with the compiler BENCH_CC and the
+# emulator's own fast options, in every layout the compiler can make of -O3
+# (with or without -flto, padded jumps, PIE), in build/bin/bench/LAYOUT/,
+# apart from the project's own binaries. scripts/cfast_bench.py times the
+# layouts of each emulator, measures the fastest and writes
+# build/bench/bench.{md,json,svg}. CI runs it on every push (job cfast-bench).
 # e.g. make cfast_bench CFAST_BENCH_ARGS="--cpu 3 --rounds 5"
 #
 # cfast_tune: every emulator in every combination of compiler settings and
@@ -835,46 +837,57 @@ REDCODE_FLAGS := -I$(BENCH_REFS)/redcode_z80 -I$(BENCH_REFS)/redcode_z80/Zeta \
 
 include $(CFAST)/bench/settings.mk
 CFAST_TUNE_ARGS ?= --cc cc=$(BENCH_CC)
-BENCH_BIN  := $(BIN)/bench
-BENCH_BINS := $(addprefix $(BENCH_BIN)/,zexfast zexrunner_fast zexrunner bench_chips bench_superzazu bench_redcode bench_suzukiplan)
-BENCH_DEP  := $(CFAST)/bench/bench_common.h $(BENCH_BIN)/.built-with
+BENCH_NAMES := zexfast zexrunner_fast zexrunner bench_chips bench_superzazu bench_redcode bench_suzukiplan
+BENCH_BINS  := $(foreach l,$(BENCH_LAYOUTS),$(addprefix $(BENCH_BIN)/$(l)/,$(BENCH_NAMES)))
+BENCH_DEP   := $(CFAST)/bench/bench_common.h $(BENCH_BIN)/.built-with
 BENCH_REDCODE_INC := -I$(BENCH_REFS)/redcode_z80 -I$(BENCH_REFS)/redcode_z80/Zeta \
   -DZ80_STATIC -DZ80_WITH_LOCAL_HEADER -DZ80_WITH_EXECUTE
 
 cfast_bench: $(BENCH_BINS)
-	@$(PYTHON) $(SCRIPTS)/cfast_bench.py --bin $(BENCH_BIN) --out $(BUILD)/bench \
-	  --cc "$(BENCH_CC)" --flags "$(strip $(BENCH_OPT))" $(CFAST_BENCH_ARGS)
+	@$(PYTHON) $(SCRIPTS)/cfast_bench.py --bin $(BENCH_BIN) --layouts "$(BENCH_LAYOUTS)" --out $(BUILD)/bench \
+	  --cc "$(BENCH_CC)" --flags="$(BENCH_O)" $(CFAST_BENCH_ARGS)
 
 cfast_tune: $(CFAST_DEP)
 	@$(PYTHON) $(SCRIPTS)/cfast_tune.py --out $(BUILD)/tune $(CFAST_TUNE_ARGS)
 
 # what the binaries were built with: they rebuild when it changes
+BENCH_WITH := $(BENCH_CC) $(BENCH_CXX) $(BENCH_O) | $(BENCH_LTO) | $(BENCH_PAD) | $(BENCH_NOPIE) | $(BENCH_SUZUKIPLAN) | $(BENCH_REDCODE)
 .PHONY: FORCE
 $(BENCH_BIN)/.built-with: FORCE
 	@mkdir -p $(BENCH_BIN)
-	@echo '$(BENCH_CC) $(BENCH_CXX) $(strip $(BENCH_OPT)) | $(BENCH_SUZUKIPLAN) | $(BENCH_REDCODE)' | cmp -s - $@ || \
-	  echo '$(BENCH_CC) $(BENCH_CXX) $(strip $(BENCH_OPT)) | $(BENCH_SUZUKIPLAN) | $(BENCH_REDCODE)' > $@
+	@echo '$(BENCH_WITH)' | cmp -s - $@ || echo '$(BENCH_WITH)' > $@
 
-$(BENCH_BIN)/zexfast: $(CFAST)/zexfast.c $(CFAST)/z80_fast_run.h $(CFAST_DEP) $(BENCH_BIN)/.built-with
-	$(BENCH_CC) -std=c99 $(BENCH_OPT) -w $(CFAST_INC) $< -o $@
+# $(call bench_layout,LAYOUT): the seven binaries of one layout, in build/bin/bench/LAYOUT/
+define bench_layout
+$(BENCH_BIN)/$(1)/zexfast: $(CFAST)/zexfast.c $(CFAST)/z80_fast_run.h $(CFAST_DEP) $(BENCH_BIN)/.built-with
+	@mkdir -p $$(@D)
+	$(BENCH_CC) -std=c99 $(call bench_flags,$(1)) -w $(CFAST_INC) $$< -o $$@
 
-$(BENCH_BIN)/zexrunner_fast: $(SCRIPTS)/zexrunner.c $(CFAST_DEP) $(BENCH_BIN)/.built-with
-	$(BENCH_CC) -std=c99 $(BENCH_OPT) -w -DZ80_FAST $(CFAST_INC) $< $(CFAST)/z80_fast.c $(CMODEL)/z80_sim.c -o $@
+$(BENCH_BIN)/$(1)/zexrunner_fast: $(SCRIPTS)/zexrunner.c $(CFAST_DEP) $(BENCH_BIN)/.built-with
+	@mkdir -p $$(@D)
+	$(BENCH_CC) -std=c99 $(call bench_flags,$(1)) -w -DZ80_FAST $(CFAST_INC) $$< $(CFAST)/z80_fast.c $(CMODEL)/z80_sim.c -o $$@
 
-$(BENCH_BIN)/zexrunner: $(SCRIPTS)/zexrunner.c $(CMODEL_SRCS) $(CMODEL_HDRS) $(BENCH_BIN)/.built-with
-	$(BENCH_CC) -std=c99 $(BENCH_OPT) -w $(INCLUDES) $< $(CMODEL_SRCS) -o $@
+$(BENCH_BIN)/$(1)/zexrunner: $(SCRIPTS)/zexrunner.c $(CMODEL_SRCS) $(CMODEL_HDRS) $(BENCH_BIN)/.built-with
+	@mkdir -p $$(@D)
+	$(BENCH_CC) -std=c99 $(call bench_flags,$(1)) -w $(INCLUDES) $$< $(CMODEL_SRCS) -o $$@
 
-$(BENCH_BIN)/bench_chips: $(CFAST)/bench/bench_chips.c $(BENCH_DEP)
-	$(BENCH_CC) -std=gnu11 $(BENCH_OPT) -w -I$(BENCH_REFS) $< -o $@
+$(BENCH_BIN)/$(1)/bench_chips: $(CFAST)/bench/bench_chips.c $(BENCH_DEP)
+	@mkdir -p $$(@D)
+	$(BENCH_CC) -std=gnu11 $(call bench_flags,$(1)) -w -I$(BENCH_REFS) $$< -o $$@
 
-$(BENCH_BIN)/bench_superzazu: $(CFAST)/bench/bench_superzazu.c $(BENCH_DEP)
-	$(BENCH_CC) -std=gnu11 $(BENCH_OPT) -w -I$(BENCH_REFS) $< -o $@
+$(BENCH_BIN)/$(1)/bench_superzazu: $(CFAST)/bench/bench_superzazu.c $(BENCH_DEP)
+	@mkdir -p $$(@D)
+	$(BENCH_CC) -std=gnu11 $(call bench_flags,$(1)) -w -I$(BENCH_REFS) $$< -o $$@
 
-$(BENCH_BIN)/bench_redcode: $(CFAST)/bench/bench_redcode.c $(BENCH_DEP)
-	$(BENCH_CC) -std=gnu11 $(BENCH_OPT) -w $(BENCH_REDCODE_INC) $(BENCH_REDCODE) $< $(BENCH_REFS)/redcode_z80/Z80.c -o $@
+$(BENCH_BIN)/$(1)/bench_redcode: $(CFAST)/bench/bench_redcode.c $(BENCH_DEP)
+	@mkdir -p $$(@D)
+	$(BENCH_CC) -std=gnu11 $(call bench_flags,$(1)) -w $(BENCH_REDCODE_INC) $(BENCH_REDCODE) $$< $(BENCH_REFS)/redcode_z80/Z80.c -o $$@
 
-$(BENCH_BIN)/bench_suzukiplan: $(CFAST)/bench/bench_suzukiplan.cpp $(BENCH_DEP)
-	$(BENCH_CXX) -std=gnu++17 $(BENCH_OPT) -w $(BENCH_SUZUKIPLAN) -I$(BENCH_REFS) $< -o $@
+$(BENCH_BIN)/$(1)/bench_suzukiplan: $(CFAST)/bench/bench_suzukiplan.cpp $(BENCH_DEP)
+	@mkdir -p $$(@D)
+	$(BENCH_CXX) -std=gnu++17 $(call bench_flags,$(1)) -w $(BENCH_SUZUKIPLAN) -I$(BENCH_REFS) $$< -o $$@
+endef
+$(foreach l,$(BENCH_LAYOUTS),$(eval $(call bench_layout,$(l))))
 
 # ----------------------------------------------------------------------------
 # full suite
