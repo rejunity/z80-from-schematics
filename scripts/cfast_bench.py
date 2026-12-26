@@ -214,6 +214,12 @@ def svg(res, m, a):
     return "\n".join(o) + "\n"
 
 
+def run_of(b):
+    """what markdown() and svg() ask of the arguments, from a bench.json: to draw a run again"""
+    return argparse.Namespace(instr=b["instructions"], rounds=b["rounds"], cpu=b.get("cpu_pinned"),
+                              flags=b.get("flags", "-O2"), layout_list=b.get("layouts", []))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--bin", default="build/bin")
@@ -234,10 +240,8 @@ def main():
     a = ap.parse_args()
     if a.redraw:
         b = json.load(open(os.path.join(a.out, "bench.json")))
-        a.instr, a.rounds, a.cpu, a.flags = b["instructions"], b["rounds"], b["cpu_pinned"], b["flags"]
-        a.layout_list = b["layouts"]
-        open(os.path.join(a.out, "bench.md"), "w").write(markdown(b["results"], b["machine"], a))
-        open(os.path.join(a.out, "bench.svg"), "w").write(svg(b["results"], b["machine"], a))
+        open(os.path.join(a.out, "bench.md"), "w").write(markdown(b["results"], b["machine"], run_of(b)))
+        open(os.path.join(a.out, "bench.svg"), "w").write(svg(b["results"], b["machine"], run_of(b)))
         return 0
     a.layout_list = a.layouts.split()
     chosen = pick(a, a.layout_list) if a.layout_list else {b: ("", {}, 0) for _, b, _, _ in EMULATORS}
