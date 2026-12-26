@@ -1,0 +1,254 @@
+{
+ "machine": {
+  "cpu": "Intel(R) Core(TM) i7-7700 CPU @ 3.60GHz",
+  "cores": 8,
+  "compiler": "gcc (GCC) 16.2.0",
+  "where": "the project's reference machine",
+  "commit": "22255eb",
+  "ref": "bench-two-plots",
+  "run": "",
+  "date": "2026-12-26 12:04 UTC"
+ },
+ "program": "zexdoc.com",
+ "instructions": 50000000,
+ "rounds": 5,
+ "cpu_pinned": 3,
+ "flags": "-O3",
+ "layouts": [
+  "lto-pad-nopie",
+  "lto-pad-pie",
+  "lto-nopad-nopie",
+  "lto-nopad-pie",
+  "nolto-pad-nopie",
+  "nolto-pad-pie",
+  "nolto-nopad-nopie",
+  "nolto-nopad-pie"
+ ],
+ "jcc_pad": true,
+ "results": [
+  {
+   "name": "rz80 cfast, z80f_run",
+   "binary": "zexfast",
+   "steps": "half clock",
+   "about": "the phase engine generated from the C model's timing tables, steps back to back with the bus inlined (`cfast/`)",
+   "cpu_s": [
+    1.095534,
+    1.09558,
+    1.094727,
+    1.093155,
+    1.100148
+   ],
+   "best_s": 1.093155,
+   "instructions": 50000000,
+   "tstates": 404301106.5,
+   "final_pc": "1E62",
+   "minstr": 45.73916782158065,
+   "mhz": 369.84792321308504,
+   "layout": "lto-pad-nopie",
+   "build": "-O3 -flto, padded jumps, no PIE",
+   "layouts_minstr": {
+    "lto-pad-nopie": 45.765892206068564,
+    "lto-pad-pie": 42.21024925152183,
+    "lto-nopad-nopie": 42.24956819935358,
+    "lto-nopad-pie": 39.732355286720974,
+    "nolto-pad-nopie": 27.25614350229763,
+    "nolto-pad-pie": 25.786978680922367,
+    "nolto-nopad-nopie": 25.721661006880545,
+    "nolto-nopad-pie": 25.054912015500637
+   },
+   "layouts_instructions": 42000000
+  },
+  {
+   "name": "rz80 cfast, z80f_tick",
+   "binary": "zexrunner_fast",
+   "steps": "half clock",
+   "about": "the same steps, one half clock per call, the pins in a word",
+   "cpu_s": [
+    4.588108,
+    4.544093,
+    4.505078,
+    4.54159,
+    4.527888
+   ],
+   "best_s": 4.505078,
+   "instructions": 50000000,
+   "tstates": 404301106.5,
+   "final_pc": "1E62",
+   "minstr": 11.098586972301034,
+   "mhz": 89.74341986975587,
+   "layout": "nolto-nopad-nopie",
+   "build": "-O3, no PIE",
+   "layouts_minstr": {
+    "lto-pad-nopie": 10.543993374537981,
+    "lto-pad-pie": 9.939324939121637,
+    "lto-nopad-nopie": 11.07184520352568,
+    "lto-nopad-pie": 10.108231592450805,
+    "nolto-pad-nopie": 10.297668139857311,
+    "nolto-pad-pie": 10.333693760045994,
+    "nolto-nopad-nopie": 11.087524921732154,
+    "nolto-nopad-pie": 10.236443226824694
+   },
+   "layouts_instructions": 11000000
+  },
+  {
+   "name": "rz80 C model",
+   "binary": "zexrunner",
+   "steps": "half clock",
+   "about": "the reference model the RTL is checked against (`cmodel/`)",
+   "cpu_s": [
+    12.976264,
+    12.750228,
+    12.783811,
+    12.823483,
+    13.275876
+   ],
+   "best_s": 12.750228,
+   "instructions": 50000000,
+   "tstates": 404301106.5,
+   "final_pc": "1E62",
+   "minstr": 3.9214985018307122,
+   "mhz": 31.709323668564988,
+   "layout": "lto-pad-pie",
+   "build": "-O3 -flto, padded jumps",
+   "layouts_minstr": {
+    "lto-pad-nopie": 3.6039503620708735,
+    "lto-pad-pie": 3.9240815785167524,
+    "lto-nopad-nopie": 3.568614464022656,
+    "lto-nopad-pie": 3.4773730810985994,
+    "nolto-pad-nopie": 3.8317685029395414,
+    "nolto-pad-pie": 3.761024503074637,
+    "nolto-nopad-nopie": 3.2634732493097753,
+    "nolto-nopad-pie": 3.265123808597136
+   },
+   "layouts_instructions": 10000000
+  },
+  {
+   "name": "floooh/chips",
+   "binary": "bench_chips",
+   "steps": "clock",
+   "about": "[floooh/chips](https://github.com/floooh/chips) `z80.h`: `z80_tick`, the pins in a word",
+   "cpu_s": [
+    1.82127,
+    1.7273100000000001,
+    1.7514839999999998,
+    1.718651,
+    1.714948
+   ],
+   "best_s": 1.714948,
+   "instructions": 50000000,
+   "tstates": 404301097,
+   "final_pc": "1E69",
+   "minstr": 29.15540296265543,
+   "mhz": 235.7512280255728,
+   "layout": "lto-pad-nopie",
+   "build": "-O3 -flto, padded jumps, no PIE",
+   "layouts_minstr": {
+    "lto-pad-nopie": 29.12556029041197,
+    "lto-pad-pie": 28.272988376876985,
+    "lto-nopad-nopie": 23.94717088948876,
+    "lto-nopad-pie": 22.44276321491809,
+    "nolto-pad-nopie": 27.896042032601816,
+    "nolto-pad-pie": 29.01627813203207,
+    "nolto-nopad-nopie": 26.636711082616976,
+    "nolto-nopad-pie": 25.639257416376235
+   },
+   "layouts_instructions": 29000000
+  },
+  {
+   "name": "suzukiplan",
+   "binary": "bench_suzukiplan",
+   "steps": "instruction",
+   "about": "[suzukiplan/z80](https://github.com/suzukiplan/z80): `execute(1)`",
+   "cpu_s": [
+    0.37818799999999997,
+    0.378277,
+    0.38033599999999995,
+    0.37836699999999995,
+    0.382194
+   ],
+   "best_s": 0.37818799999999997,
+   "instructions": 50000000,
+   "tstates": 404301106,
+   "final_pc": "1E62",
+   "minstr": 132.20937734671645,
+   "mhz": 1069.0479496969763,
+   "layout": "lto-pad-nopie",
+   "build": "-O3 -flto, padded jumps, no PIE",
+   "layouts_minstr": {
+    "lto-pad-nopie": 132.38019592268998,
+    "lto-pad-pie": 131.4786084304084,
+    "lto-nopad-nopie": 116.32993029510577,
+    "lto-nopad-pie": 120.85059482662774,
+    "nolto-pad-nopie": 130.8212171082755,
+    "nolto-pad-pie": 129.27111772979234,
+    "nolto-nopad-nopie": 117.19097910719225,
+    "nolto-nopad-pie": 127.1051795360661
+   },
+   "layouts_instructions": 50000000
+  },
+  {
+   "name": "superzazu",
+   "binary": "bench_superzazu",
+   "steps": "instruction",
+   "about": "[superzazu/z80](https://github.com/superzazu/z80): `z80_step`",
+   "cpu_s": [
+    0.217445,
+    0.216496,
+    0.21766599999999997,
+    0.215808,
+    0.216215
+   ],
+   "best_s": 0.215808,
+   "instructions": 50000000,
+   "tstates": 404301106,
+   "final_pc": "1E62",
+   "minstr": 231.68742586002375,
+   "mhz": 1873.4296504300119,
+   "layout": "lto-pad-nopie",
+   "build": "-O3 -flto, padded jumps, no PIE",
+   "layouts_minstr": {
+    "lto-pad-nopie": 230.79231000023083,
+    "lto-pad-pie": 210.19884811031235,
+    "lto-nopad-nopie": 184.59039391590062,
+    "lto-nopad-pie": 175.70925038919597,
+    "nolto-pad-nopie": 230.28103497508363,
+    "nolto-pad-pie": 211.22625288851899,
+    "nolto-nopad-nopie": 183.88234472055402,
+    "nolto-nopad-pie": 175.37213968040183
+   },
+   "layouts_instructions": 50000000
+  },
+  {
+   "name": "redcode",
+   "binary": "bench_redcode",
+   "steps": "instruction",
+   "about": "[redcode/Z80](https://github.com/redcode/Z80): `z80_execute(1)`",
+   "cpu_s": [
+    0.21013099999999998,
+    0.210862,
+    0.209831,
+    0.21008,
+    0.209151
+   ],
+   "best_s": 0.209151,
+   "instructions": 50000000,
+   "tstates": 403880796,
+   "final_pc": "1BE3",
+   "minstr": 239.06173052005488,
+   "mhz": 1931.048840311545,
+   "layout": "lto-nopad-nopie",
+   "build": "-O3 -flto, no PIE",
+   "layouts_minstr": {
+    "lto-pad-nopie": 233.3232226603514,
+    "lto-pad-pie": 228.24275899847078,
+    "lto-nopad-nopie": 238.94063281037194,
+    "lto-nopad-pie": 220.1731441605679,
+    "nolto-pad-nopie": 143.41111952456347,
+    "nolto-pad-pie": 133.700564216381,
+    "nolto-nopad-nopie": 141.42831281679943,
+    "nolto-nopad-pie": 113.08302782068651
+   },
+   "layouts_instructions": 50000000
+  }
+ ]
+}

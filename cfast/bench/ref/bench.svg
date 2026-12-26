@@ -1,0 +1,33 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='780' height='325' viewBox='0 0 780 325' font-family='Helvetica, Arial, sans-serif'>
+<rect width='780' height='325' fill='white'/>
+<text x='16' y='24' font-size='15' font-weight='bold' fill='#111'>Intel Core i7-7700: C Z80 emulators on ZEXDOC, million instructions a second</text>
+<text x='16' y='42' font-size='11.5' fill='#555'>gcc 16.2.0 -O3, each in the fastest of its 8 builds here; best of 5 x 50M instructions; Z80 clock in grey</text>
+<text x='16' y='57' font-size='11.5' fill='#555'>the project&#x27;s reference machine, commit 22255eb, 2026-12-26 12:04 UTC</text>
+<text x='168' y='88' font-size='13' text-anchor='end' fill='#111' font-weight='bold'>rz80 cfast, z80f_run</text>
+<rect x='176' y='75' width='86.9' height='18' rx='2' fill='#1f55c0'/>
+<text x='268.9' y='88' font-size='12.5' fill='#111'>45.7<tspan dx='9' fill='#666'>370 MHz</tspan></text>
+<text x='168' y='118' font-size='13' text-anchor='end' fill='#111'>rz80 cfast, z80f_tick</text>
+<rect x='176' y='105' width='21.1' height='18' rx='2' fill='#1f55c0'/>
+<text x='203.1' y='118' font-size='12.5' fill='#111'>11.1<tspan dx='9' fill='#666'>90 MHz</tspan></text>
+<text x='168' y='148' font-size='13' text-anchor='end' fill='#111'>rz80 C model</text>
+<rect x='176' y='135' width='7.4' height='18' rx='2' fill='#1f55c0'/>
+<text x='189.4' y='148' font-size='12.5' fill='#111'>3.9<tspan dx='9' fill='#666'>32 MHz</tspan></text>
+<text x='168' y='178' font-size='13' text-anchor='end' fill='#111'>floooh/chips</text>
+<rect x='176' y='165' width='55.4' height='18' rx='2' fill='#2a9d8f'/>
+<text x='237.4' y='178' font-size='12.5' fill='#111'>29.2<tspan dx='9' fill='#666'>236 MHz</tspan></text>
+<text x='168' y='208' font-size='13' text-anchor='end' fill='#111'>suzukiplan</text>
+<rect x='176' y='195' width='251.1' height='18' rx='2' fill='#8a8f98'/>
+<text x='433.1' y='208' font-size='12.5' fill='#111'>132.2<tspan dx='9' fill='#666'>1069 MHz</tspan></text>
+<text x='168' y='238' font-size='13' text-anchor='end' fill='#111'>superzazu</text>
+<rect x='176' y='225' width='440.0' height='18' rx='2' fill='#8a8f98'/>
+<text x='622.0' y='238' font-size='12.5' fill='#111'>231.7<tspan dx='9' fill='#666'>1873 MHz</tspan></text>
+<text x='168' y='268' font-size='13' text-anchor='end' fill='#111'>redcode</text>
+<rect x='176' y='255' width='454.0' height='18' rx='2' fill='#8a8f98'/>
+<text x='636.0' y='268' font-size='12.5' fill='#111'>239.1<tspan dx='9' fill='#666'>1931 MHz</tspan></text>
+<rect x='176' y='291' width='12' height='12' rx='2' fill='#1f55c0'/>
+<text x='193' y='301' font-size='12' fill='#333'>sees every half clock</text>
+<rect x='346' y='291' width='12' height='12' rx='2' fill='#2a9d8f'/>
+<text x='363' y='301' font-size='12' fill='#333'>sees every clock</text>
+<rect x='516' y='291' width='12' height='12' rx='2' fill='#8a8f98'/>
+<text x='533' y='301' font-size='12' fill='#333'>sees every instruction</text>
+</svg>

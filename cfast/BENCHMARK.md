@@ -42,6 +42,14 @@ emulator's build is chosen on the machine ([The builds](#the-builds)). The
 macOS job runs the same on Apple silicon with Apple's clang; its table is
 in that job's summary.
 
+For numbers that can be compared from one change to the next, the same
+benchmark is kept from one machine that stays the same, an Intel Core
+i7-7700: `make cfast_bench_ref`, run there by hand, writes
+[`cfast/bench/ref/`](bench/ref/bench.md). The site shows both, each under
+its CPU's name.
+
+![ZEXDOC, million instructions a second, per emulator, on the reference machine](bench/ref/bench.svg)
+
 ## The columns
 
 - **Sees every**: how finely a machine around the emulator sees the bus.
@@ -96,6 +104,7 @@ Run it:
 
     make cfast_bench                                   # build/bench/bench.{md,json,svg}
     make cfast_bench CFAST_BENCH_ARGS="--cpu 3 --rounds 5 --instr 50000000"
+    make cfast_bench_ref CFAST_BENCH_ARGS="--cpu 3"    # the reference machine's: cfast/bench/ref/, to commit
 
 ## The builds
 
@@ -227,4 +236,6 @@ clang 21.
 CI's `cfast-bench` job runs it on every push, after `make cfast_identity`
 has checked cfast against the model in every phase: the table is in the
 job's summary and its artifact `cfast-bench` (90 days). `pages.yml` puts
-main's latest one on the site with the chart above.
+main's latest one on the site with the chart above, beside the reference
+machine's. That one is not automatic: `make cfast_bench_ref` on the
+machine, and commit `cfast/bench/ref/`.
